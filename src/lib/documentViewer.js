@@ -158,7 +158,12 @@ const HIGHLIGHT_COLORS = {
   darkGreen:"#008000", darkMagenta:"#800080", darkRed:"#800000",
   darkYellow:"#808000", darkGray:"#808080", lightGray:"#C0C0C0", black:"#000000",
 };
-const JC_MAP = { left:"left", right:"right", center:"center", both:"justify", distribute:"justify" };
+// "start"/"end" are what ISO-strict and newer Word write instead of left/right.
+const JC_MAP = {
+  left:"left", right:"right", start:"start", end:"end", center:"center",
+  both:"justify", distribute:"justify", thaiDistribute:"justify",
+  lowKashida:"justify", mediumKashida:"justify", highKashida:"justify",
+};
 const ORDERED_FORMATS = {
   decimal:"decimal", decimalZero:"decimal",
   lowerLetter:"lower-alpha", upperLetter:"upper-alpha",
@@ -176,6 +181,7 @@ class DocxRenderer {
     this.rels       = this._loadRels(parts.rels);
     this.numbering  = this._loadNumbering(parts.numbering);
     this.styleNumPr = this._loadStyleNumPr(parts.styles);
+    this._loadParagraphStyles(parts.styles);
     this.coreDoc    = parts.core;
     this._imageCache = {};
   }
@@ -225,6 +231,89 @@ class DocxRenderer {
       const numId = num.getAttributeNS(XML_NS.w, "numId");
       const ref = firstChildEl(num, XML_NS.w, "abstractNumId");
       if (ref) out[numId] = abstract[ref.getAttributeNS(XML_NS.w, "val")] || {};
+    }
+    return out;
+  }
+  // ── Paragraph-property inheritance (alignment + indents) ────────────────
+  // Word resolves a paragraph's look as  docDefaults → table style →
+  // paragraph style (and its basedOn chain) → direct formatting. Only the
+  // direct <w:pPr> used to be read, so anything centred/indented by a style
+  // (Title, Heading n, Quote, a centred Normal, ...) came out left-aligned.
+  _readPPr(ppr) {
+    const W = XML_NS.w, o = {};
+    if (!ppr) return o;
+    const jc = firstChildEl(ppr, W, "jc");
+    if (jc) { const v = jc.getAttributeNS(W, "val"); if (v) o.jc = v; }
+    const bidi = firstChildEl(ppr, W, "bidi");
+    if (bidi) { const v = bidi.getAttributeNS(W, "val"); o.bidi = !(v === "false" || v === "0" || v === "off"); }
+    const ind = firstChildEl(ppr, W, "ind");
+    if (ind) {
+      const get = (...names) => { for (const n of names) { const v = ind.getAttributeNS(W, n); if (v) return v; } return null; };
+      const l = get("start", "left"), r = get("end", "right");
+      const f = get("firstLine"), h = get("hanging");
+      if (l != null) o.left = l;
+      if (r != null) o.right = r;
+      // firstLine and hanging are mutually exclusive; keep one signed value.
+      if (h != null) o.first = -Math.abs(parseInt(h, 10) || 0);
+      else if (f != null) o.first = parseInt(f, 10) || 0;
+    }
+    return o;
+  }
+  _loadParagraphStyles(doc) {
+    this._styleDefs = {};
+    this._styleChainCache = {};
+    this._docDefaultPPr = {};
+    this._defaultParaStyle = null;
+    if (!doc) return;
+    const W = XML_NS.w, root = doc.documentElement;
+    const dd = firstChildEl(root, W, "docDefaults");
+    const pd = dd && firstChildEl(dd, W, "pPrDefault");
+    if (pd) this._docDefaultPPr = this._readPPr(firstChildEl(pd, W, "pPr"));
+    for (const st of childEls(root, W, "style")) {
+      const id = st.getAttributeNS(W, "styleId");
+      if (!id) continue;
+      const based = firstChildEl(st, W, "basedOn");
+      this._styleDefs[id] = {
+        basedOn: based ? based.getAttributeNS(W, "val") : null,
+        ppr: this._readPPr(firstChildEl(st, W, "pPr")),
+      };
+      if (st.getAttributeNS(W, "type") === "paragraph" && st.getAttributeNS(W, "default") === "1")
+        this._defaultParaStyle = id;
+    }
+  }
+  _styleChainPPr(id) {
+    if (!id) return {};
+    if (this._styleChainCache[id]) return this._styleChainCache[id];
+    const chain = [];
+    const seen = new Set();
+    for (let cur = id; cur && this._styleDefs[cur] && !seen.has(cur); cur = this._styleDefs[cur].basedOn) {
+      seen.add(cur);
+      chain.unshift(this._styleDefs[cur].ppr);
+    }
+    return (this._styleChainCache[id] = Object.assign({}, ...chain));
+  }
+  _effectivePPr(ppr, tblStyleId) {
+    const W = XML_NS.w;
+    const pStyle = ppr && firstChildEl(ppr, W, "pStyle");
+    const styleId = (pStyle && pStyle.getAttributeNS(W, "val")) || this._defaultParaStyle;
+    return Object.assign(
+      {},
+      this._docDefaultPPr,
+      this._styleChainPPr(tblStyleId),
+      this._styleChainPPr(styleId),
+      this._readPPr(ppr)
+    );
+  }
+  // Direction + alignment only (what a list item can safely take).
+  _alignmentCss(eff) {
+    const out = [];
+    if (eff.bidi) out.push("direction:rtl");
+    if (eff.jc) {
+      let v = eff.jc;
+      // In a right-to-left paragraph Word's left/right mean start/end.
+      if (eff.bidi && v === "left") v = "right";
+      else if (eff.bidi && v === "right") v = "left";
+      if (JC_MAP[v]) out.push(`text-align:${JC_MAP[v]}`);
     }
     return out;
   }
@@ -315,20 +404,15 @@ class DocxRenderer {
     }
     return `<img src="${src}"${dims} alt="">`;
   }
-  _paragraphStyle(ppr) {
-    const out = [];
+  _paragraphStyle(ppr, tblStyleId) {
+    const eff = this._effectivePPr(ppr, tblStyleId);
+    const out = this._alignmentCss(eff);
+    // Logical properties follow `direction`, so RTL paragraphs indent from
+    // the correct edge. An explicit 0 must be emitted (it cancels a style's indent).
+    if (eff.left != null)  out.push(`margin-inline-start:${twipsToPx(eff.left)}px`);
+    if (eff.right != null) out.push(`margin-inline-end:${twipsToPx(eff.right)}px`);
+    if (eff.first != null) out.push(`text-indent:${twipsToPx(eff.first)}px`);
     if (!ppr) return out;
-    const jc = firstChildEl(ppr, XML_NS.w, "jc");
-    if (jc) { const v = jc.getAttributeNS(XML_NS.w, "val"); if (JC_MAP[v]) out.push(`text-align:${JC_MAP[v]}`); }
-    const ind = firstChildEl(ppr, XML_NS.w, "ind");
-    if (ind) {
-      const l = ind.getAttributeNS(XML_NS.w, "left") || ind.getAttributeNS(XML_NS.w, "start");
-      const r = ind.getAttributeNS(XML_NS.w, "right") || ind.getAttributeNS(XML_NS.w, "end");
-      const f = ind.getAttributeNS(XML_NS.w, "firstLine");
-      if (l) out.push(`margin-left:${twipsToPx(l)}px`);
-      if (r) out.push(`margin-right:${twipsToPx(r)}px`);
-      if (f) out.push(`text-indent:${twipsToPx(f)}px`);
-    }
     const spacing = firstChildEl(ppr, XML_NS.w, "spacing");
     if (spacing) {
       const before = spacing.getAttributeNS(XML_NS.w, "before");
@@ -376,9 +460,9 @@ class DocxRenderer {
     }
     return parts.join("");
   }
-  async _paragraphToHtml(p) {
+  async _paragraphToHtml(p, tblStyleId) {
     const ppr = firstChildEl(p, XML_NS.w, "pPr");
-    const styles = this._paragraphStyle(ppr);
+    const styles = this._paragraphStyle(ppr, tblStyleId);
     let inner = await this._paragraphInnerHtml(p);
     // Table cells/list items aren't split across pages, so any explicit
     // page break just collapses to a line break here.
@@ -439,7 +523,8 @@ class DocxRenderer {
         if (isNewList) listForceBreak = forceBreak;
         let inner = await this._paragraphInnerHtml(el);
         inner = inner.split(PAGE_BREAK_MARKER).join("<br>");
-        listHtml += `<li>${inner || "<br>"}</li>`;
+        const liCss = this._alignmentCss(this._effectivePPr(ppr));
+        listHtml += `<li${liCss.length ? ` style="${liCss.join(";")}"` : ""}>${inner || "<br>"}</li>`;
       } else if (tag === "tbl") {
         flushList();
         blocks.push({ html: await this._tableToHtml(el), breakBefore: false });
@@ -449,7 +534,11 @@ class DocxRenderer {
     return blocks;
   }
   async _tableToHtml(tbl) {
-    const rowsXml = childEls(tbl, XML_NS.w, "tr");
+    const W = XML_NS.w;
+    const tblPr = firstChildEl(tbl, W, "tblPr");
+    const tblStyleEl = tblPr && firstChildEl(tblPr, W, "tblStyle");
+    const tblStyleId = tblStyleEl ? tblStyleEl.getAttributeNS(W, "val") : null;
+    const rowsXml = childEls(tbl, W, "tr");
     const grid = [];
     const openSpans = {};
     for (const row of rowsXml) {
@@ -458,12 +547,14 @@ class DocxRenderer {
       const place = (i, d) => { while (rowCells.length <= i) rowCells.push(null); rowCells[i] = d; };
       for (const tc of childEls(row, XML_NS.w, "tc")) {
         const tcpr = firstChildEl(tc, XML_NS.w, "tcPr");
-        let span = 1, vmergeVal = null, widthPx = null;
+        let span = 1, vmergeVal = null, widthPx = null, vAlign = null;
         if (tcpr) {
           const gs = firstChildEl(tcpr, XML_NS.w, "gridSpan");
           if (gs) span = parseInt(gs.getAttributeNS(XML_NS.w, "val") || "1", 10);
           const vm = firstChildEl(tcpr, XML_NS.w, "vMerge");
           if (vm) vmergeVal = vm.getAttributeNS(XML_NS.w, "val") || "continue";
+          const va = firstChildEl(tcpr, XML_NS.w, "vAlign");
+          if (va) vAlign = ({ top: "top", center: "middle", bottom: "bottom" })[va.getAttributeNS(XML_NS.w, "val")] || null;
           const tcW = firstChildEl(tcpr, XML_NS.w, "tcW");
           if (tcW) { const type = tcW.getAttributeNS(XML_NS.w, "type"); const w = parseInt(tcW.getAttributeNS(XML_NS.w, "w") || "0", 10);
                      if (type === "dxa" && w) widthPx = twipsToPx(w); }
@@ -473,8 +564,8 @@ class DocxRenderer {
           place(colIdx, { skip: true }); colIdx += span; continue;
         }
         let content = "";
-        for (const p of childEls(tc, XML_NS.w, "p")) content += await this._paragraphToHtml(p);
-        const desc = { skip: false, colspan: span, rowspan: 1, content, widthPx };
+        for (const p of childEls(tc, XML_NS.w, "p")) content += await this._paragraphToHtml(p, tblStyleId);
+        const desc = { skip: false, colspan: span, rowspan: 1, content, widthPx, vAlign };
         place(colIdx, desc);
         if (vmergeVal === "restart") openSpans[colIdx] = desc;
         else if (openSpans[colIdx]) delete openSpans[colIdx];
@@ -482,7 +573,35 @@ class DocxRenderer {
       }
       grid.push(rowCells);
     }
-    const html = [`<table border="1" style="border-collapse:collapse">`];
+    // Table position: w:jc (centre / right), w:tblInd, and an explicit width
+    // so that alignment is actually visible (the stylesheet makes tables 100% wide).
+    const tcss = ["border-collapse:collapse"];
+    if (tblPr) {
+      const jcEl = firstChildEl(tblPr, W, "jc");
+      const jc = jcEl ? jcEl.getAttributeNS(W, "val") : null;
+      const wEl = firstChildEl(tblPr, W, "tblW");
+      let width = null;
+      if (wEl) {
+        const raw = wEl.getAttributeNS(W, "w") || "", type = wEl.getAttributeNS(W, "type");
+        const n = parseInt(raw, 10);
+        if (type === "dxa" && n) width = `${twipsToPx(n)}px`;
+        else if (type === "pct" && n) width = raw.endsWith("%") ? `${n}%` : `${n / 50}%`;
+      }
+      if (!width && (jc === "center" || jc === "right" || jc === "end")) {
+        const grid = firstChildEl(tbl, W, "tblGrid");
+        const sum = grid ? childEls(grid, W, "gridCol").reduce((a, c) => a + (parseInt(c.getAttributeNS(W, "w"), 10) || 0), 0) : 0;
+        if (sum) width = `${twipsToPx(sum)}px`;
+      }
+      if (width) tcss.push(`width:${width}`, "max-width:100%");
+      if (jc === "center") tcss.push("margin-left:auto", "margin-right:auto");
+      else if (jc === "right" || jc === "end") tcss.push("margin-left:auto", "margin-right:0");
+      else {
+        const ind = firstChildEl(tblPr, W, "tblInd");
+        const iw = ind && parseInt(ind.getAttributeNS(W, "w"), 10);
+        if (iw) tcss.push(`margin-left:${twipsToPx(iw)}px`);
+      }
+    }
+    const html = [`<table border="1" style="${tcss.join(";")}">`];
     for (const rowCells of grid) {
       html.push("<tr>");
       for (const cell of rowCells) {
@@ -490,7 +609,10 @@ class DocxRenderer {
         let attrs = "";
         if (cell.colspan > 1) attrs += ` colspan="${cell.colspan}"`;
         if (cell.rowspan > 1) attrs += ` rowspan="${cell.rowspan}"`;
-        if (cell.widthPx) attrs += ` style="width:${cell.widthPx}px"`;
+        const cellCss = [];
+        if (cell.widthPx) cellCss.push(`width:${cell.widthPx}px`);
+        if (cell.vAlign) cellCss.push(`vertical-align:${cell.vAlign}`);
+        if (cellCss.length) attrs += ` style="${cellCss.join(";")}"`;
         html.push(`<td${attrs}>${cell.content}</td>`);
       }
       html.push("</tr>");

@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import '../styles/markdown.css';
+import '../styles/prism-theme.css';
 import '../styles/document.css';
 import { FORMAT_REGISTRY } from '../lib/documentViewer.js';
+import { ensurePrism } from '../lib/md2docx.js';
+import {
+  SAMPLE_MARKDOWN,
+  fileExt,
+  baseName,
+  downloadBlob,
+  getConversions,
+  markdownToDocxBlob,
+  docxToMarkdown,
+  documentToHtmlPage,
+} from '../lib/convert.js';
+import { readClipboardImage, readClipboardImageFromEvent, blobToDataUrl, getImageDimensions } from '../lib/image.js';
 import { useModal } from '../context/ModalContext.jsx';
 
 function detectHandler(file) {
@@ -24,10 +38,142 @@ function detectHandler(file) {
   return null;
 }
 
+
+// Prism-highlights fenced code in a rendered Markdown preview. The same
+// .prism-theme colours are what the DOCX export copies, so preview == output.
+async function highlightMarkdown(host) {
+  const root = host.querySelector('.md-render');
+  if (!root) return;
+  root.classList.add('prism-theme');
+  const blocks = [...root.querySelectorAll('pre code')];
+  const langs = blocks
+    .map((el) => (el.className.match(/language-([\w+#.-]+)/) || [])[1])
+    .filter((l) => l && l !== 'txt');
+  try {
+    await ensurePrism(langs);
+  } catch {
+    return;
+  }
+  if (!window.Prism) return;
+  blocks.forEach((el) => {
+    if (el.dataset.highlighted === '1') return;
+    window.Prism.highlightElement(el);
+    el.dataset.highlighted = '1';
+  });
+}
+
+// One place that knows how to draw a document, so open / live-edit / view
+// toggle all agree. HTML can be shown as source (default, safe) or rendered
+// inside a script-less sandboxed iframe.
+async function renderInto(handler, file, host, ctx, htmlView) {
+  if (handler.id === 'html' && htmlView === 'rendered') {
+    const text = await file.text();
+    const frame = document.createElement('iframe');
+    frame.className = 'html-preview-frame';
+    frame.title = 'Rendered HTML preview';
+    frame.setAttribute('sandbox', 'allow-same-origin'); // no scripts
+    frame.addEventListener('load', () => {
+      try {
+        const d = frame.contentDocument;
+        if (d) frame.style.height = Math.max(400, d.documentElement.scrollHeight) + 'px';
+      } catch {
+        /* cross-origin: keep CSS min-height */
+      }
+    });
+    frame.srcdoc = text;
+    host.innerHTML = '';
+    host.appendChild(frame);
+    return { title: file.name, status: 'Rendered preview (HTML)' };
+  }
+  const result = (await handler.render(file, host, ctx)) || {};
+  if (handler.id === 'md') await highlightMarkdown(host);
+  return result;
+}
+
+// Text-based formats the user can switch between ("Format") or start from ("New").
+const TEXT_FORMATS = FORMAT_REGISTRY.filter((h) => h.textBased);
+
+const NEW_ITEMS = [
+  { key: 'md', title: 'Markdown', ext: 'md', hint: 'Headings, lists, code, tables', text: '# Untitled\n\n' },
+  { key: 'txt', title: 'Plain text', ext: 'txt', hint: 'Notes, logs, anything', text: '' },
+  { key: 'csv', title: 'CSV table', ext: 'csv', hint: 'Comma-separated values', text: 'column1,column2\n' },
+  { key: 'tsv', title: 'TSV table', ext: 'tsv', hint: 'Tab-separated values', text: 'column1\tcolumn2\n' },
+  { key: 'json', title: 'JSON', ext: 'json', hint: 'Structured data', text: '{\n  \n}\n' },
+  { key: 'html', title: 'HTML page', ext: 'html', hint: 'Starts with a rendered preview', view: 'rendered',
+    text: '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Untitled</title>\n</head>\n<body>\n  <h1>Untitled</h1>\n  <p></p>\n</body>\n</html>\n' },
+  { key: 'yaml', title: 'YAML', ext: 'yaml', hint: 'Config files', text: '' },
+  { separator: true },
+  { key: 'sample', title: 'Markdown sample', ext: 'md', hint: 'Headings, lists, code and a table to play with', text: SAMPLE_MARKDOWN, name: 'sample' },
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Small dropdown used by the toolbar (New, Convert). Items are
+// { key, title, ext?, hint? } or { separator: true }.
+function ToolbarMenu({ id, label, title, disabled, items, onPick }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="toolbar-menu" ref={ref}>
+      <button
+        id={id}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title={title}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {label} <span className="caret">▾</span>
+      </button>
+      {open && !disabled && (
+        <ul className="toolbar-menu-list" role="menu">
+          {items.map((it, i) =>
+            it.separator ? (
+              <li key={`sep${i}`} className="toolbar-menu-sep" role="separator" />
+            ) : (
+              <li key={it.key} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onPick(it);
+                  }}
+                >
+                  <span className="toolbar-menu-title">
+                    {it.title} {it.ext && <code>.{it.ext.replace(/^\./, '')}</code>}
+                  </span>
+                  {it.hint && <span className="toolbar-menu-hint">{it.hint}</span>}
+                </button>
+              </li>
+            )
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Document() {
   const { openModal } = useModal();
   const hostRef = useRef(null);
-  const filePickerRef = useRef(null);
   const currentFileRef = useRef(null);
   const xlsxRendererRef = useRef(null);
 
@@ -40,20 +186,38 @@ export default function Document() {
   const [statusText, setStatusText] = useState('');
   const [errorText, setErrorText] = useState(null);
   const [saveDisabled, setSaveDisabled] = useState(true);
-  const [overlay, setOverlay] = useState({ show: false, text: 'Loading…' });
+  const [overlay, setOverlay] = useState({ show: false, text: 'Loading…', done: false });
+  const [dirty, setDirty] = useState(false);
 
-  // Live edit/preview split (only ever enabled for handler.textBased formats,
-  // e.g. Markdown, plain text, JSON, CSV, HTML source).
+  // Live edit/preview split (only ever enabled for handler.textBased formats).
   const [activeHandler, setActiveHandler] = useState(null);
   const [editMode, setEditMode] = useState(false);
   const [editText, setEditText] = useState('');
-  const [editorWidth, setEditorWidth] = useState(null); // null = use CSS default
+  const [editorWidth, setEditorWidth] = useState(null); // null = CSS default
   const [resizing, setResizing] = useState(false);
+  const [htmlView, setHtmlView] = useState('source'); // 'source' | 'rendered'
   const editorPaneRef = useRef(null);
+  const editorTextRef = useRef(null);
   const viewerAreaRef = useRef(null);
 
-  // Whole-page drag & drop, exactly like the original (listens on `document`,
-  // not just the dropzone, so dropping anywhere on the page works).
+  // Always-fresh mirrors for handlers that outlive a render (global key /
+  // drop listeners, async paste, Save while the edit debounce is pending).
+  const fileNameRef = useRef('');
+  const editTextValueRef = useRef('');
+  const editModeRef = useRef(false);
+  const handlerRef = useRef(null);
+  const openFileRef = useRef(null);
+  const saveRef = useRef(null);
+  fileNameRef.current = fileName;
+  editTextValueRef.current = editText;
+  editModeRef.current = editMode;
+  handlerRef.current = activeHandler;
+
+  const conversions = activeHandler
+    ? getConversions(activeHandler.id, fileExt(fileName))
+    : [];
+
+  // Whole-page drag & drop (listens on `document`, so dropping anywhere works).
   useEffect(() => {
     function onDragOver(e) {
       e.preventDefault();
@@ -67,9 +231,8 @@ export default function Document() {
       e.preventDefault();
       setDragOver(false);
       const f = e.dataTransfer.files[0];
-      if (f) openFile(f);
+      if (f) openFileRef.current(f);
     }
-
     document.addEventListener('dragenter', onDragOver);
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('dragleave', onDragLeave);
@@ -80,8 +243,30 @@ export default function Document() {
       document.removeEventListener('dragleave', onDragLeave);
       document.removeEventListener('drop', onDrop);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Ctrl/Cmd+S saves the document instead of the browser's "Save page as…".
+  useEffect(() => {
+    function onKeyDown(e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Don't silently lose edits on tab close / reload.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   useEffect(() => {
     return () => {
@@ -90,6 +275,7 @@ export default function Document() {
   }, []);
 
   function resetViewer() {
+    if (dirty && !window.confirm('Discard unsaved changes?')) return;
     if (hostRef.current) {
       hostRef.current.innerHTML = '';
       hostRef.current.onclick = null;
@@ -107,23 +293,44 @@ export default function Document() {
     setEditText('');
     setActiveHandler(null);
     setEditorWidth(null);
+    setFileName('');
+    setHtmlView('source');
+    setDirty(false);
     document.title = 'Universal Document Viewer';
   }
 
-  function saveFile() {
-    const file = currentFileRef.current;
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name || 'document';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // The document as it is *right now*: edited text (even if the live-preview
+  // debounce hasn't fired yet) under the possibly-renamed file name.
+  function getCurrentFile() {
+    const f = currentFileRef.current;
+    if (!f) return null;
+    const name = (fileNameRef.current || '').trim() || f.name || 'document';
+    if (editModeRef.current && handlerRef.current?.textBased) {
+      return new File([editTextValueRef.current], name, { type: f.type });
+    }
+    return name === f.name ? f : new File([f], name, { type: f.type });
   }
 
-  async function openFile(file) {
+  function saveFile() {
+    const file = getCurrentFile();
+    if (!file) {
+      setStatusText('Nothing to save yet — open or paste a document first');
+      return;
+    }
+    downloadBlob(file, file.name);
+    setDirty(false);
+    setStatusText(`Saved ${file.name}`);
+  }
+  saveRef.current = saveFile;
+
+  /**
+   * @param {File} file
+   * @param {{ edit?: boolean, htmlView?: 'source'|'rendered', quiet?: boolean }} [opts]
+   *   edit: open straight into the editor (text-based formats only).
+   *   quiet: caller owns the loading overlay (used by conversions).
+   * @returns {Promise<boolean>} whether the file was opened
+   */
+  async function openFile(file, opts = {}) {
     setErrorText(null);
     const handler = detectHandler(file);
     if (!handler) {
@@ -131,10 +338,12 @@ export default function Document() {
         `Unsupported file type: ${file.name}\n\n` +
           `Supported: ${FORMAT_REGISTRY.flatMap((h) => h.extensions || []).join(', ')}`
       );
-      return;
+      return false;
     }
+    const view = opts.htmlView || 'source';
 
     setFileName(file.name);
+    fileNameRef.current = file.name;
     setFileTypeLabel(handler.id.toUpperCase());
     setFileMetaVisible(true);
     setDropzoneVisible(false);
@@ -142,22 +351,24 @@ export default function Document() {
     setViewerActive(true);
     currentFileRef.current = file;
     setSaveDisabled(false);
+    setDirty(false);
+    setHtmlView(view);
     xlsxRendererRef.current = null;
     setActiveHandler(handler);
+    handlerRef.current = handler;
 
-    // Opening a new document: if it isn't text-based, the editor (if open)
-    // no longer applies to anything and closes. If it IS text-based and the
-    // editor was already open, keep it open and load the new file's text in
-    // so editing continues seamlessly on the new document.
+    // Not text-based → editor (if open) closes. Text-based + editor already
+    // open (or asked for) → load this file's text so editing continues.
     if (!handler.textBased) {
       setEditMode(false);
       setEditText('');
-    } else if (editMode) {
+    } else if (opts.edit || editModeRef.current) {
       try {
         setEditText(await file.text());
       } catch {
         setEditText('');
       }
+      if (opts.edit) setEditMode(true);
     }
 
     const ctx = {
@@ -168,10 +379,11 @@ export default function Document() {
     };
 
     try {
-      setOverlay({ show: true, text: `Loading ${handler.label}…` });
-      const result = (await handler.render(file, hostRef.current, ctx)) || {};
+      if (!opts.quiet) setOverlay({ show: true, text: `Loading ${handler.label}…`, done: false });
+      const result = await renderInto(handler, file, hostRef.current, ctx, view);
       document.title = result.title || file.name;
       setStatusText(result.status || 'Loaded');
+      return true;
     } catch (err) {
       console.error(err);
       setErrorText(err.message || String(err));
@@ -181,37 +393,146 @@ export default function Document() {
       setDropzoneVisible(true);
       setSaveDisabled(true);
       currentFileRef.current = null;
+      return false;
     } finally {
-      setOverlay((prev) => ({ ...prev, show: false }));
+      if (!opts.quiet) setOverlay((prev) => ({ ...prev, show: false }));
     }
   }
+  openFileRef.current = openFile;
 
-  // Reads the clipboard as text, opens it as a (virtual) .md file, and jumps
-  // straight into the editor — the paste-and-preview workflow the old
-  // standalone Markdown page offered, now built on the same viewer/editor
-  // as every other format instead of a separate page.
+  // Clipboard text → a new (virtual) .md document, straight into the editor.
+  // If the clipboard only holds an image, it becomes an image inside a new
+  // Markdown document instead.
   async function pasteFromClipboard() {
     if (!navigator.clipboard?.readText) {
-      openModal('Clipboard unavailable', "This browser won't let the page read the clipboard. Try Ctrl/Cmd+V into a .md file and opening that instead.");
+      openModal('Clipboard unavailable', "This browser won't let the page read the clipboard. Try Ctrl/Cmd+V inside the editor, or open a file instead.");
       return;
     }
-    let text;
+    let text = '';
+    let permissionError = null;
     try {
       text = await navigator.clipboard.readText();
     } catch (err) {
-      openModal('Clipboard permission denied', err?.message || 'Could not read the clipboard. Your browser may need permission granted first.');
-      return;
+      permissionError = err;
     }
     if (!text) {
-      openModal('Clipboard is empty', 'There was no text on the clipboard to paste.');
+      const img = await readClipboardImage();
+      if (img) {
+        try {
+          const dataUrl = await blobToDataUrl(img);
+          const dims = await getImageDimensions(dataUrl).catch(() => null);
+          const alt = dims ? `pasted-${dims.width}x${dims.height}` : 'pasted-image';
+          await openFile(new File([`![${alt}](${dataUrl})\n`], 'clipboard.md', { type: 'text/markdown' }), { edit: true });
+          setDirty(true);
+        } catch (err) {
+          openModal('Paste failed', err?.message || String(err));
+        }
+        return;
+      }
+      if (permissionError) {
+        openModal('Clipboard permission denied', permissionError.message || 'Could not read the clipboard. Your browser may need permission granted first.');
+      } else {
+        openModal('Clipboard is empty', 'There was no text or image on the clipboard to paste.');
+      }
       return;
     }
-    const file = new File([text], 'clipboard.md', { type: 'text/markdown' });
-    await openFile(file);
-    // openFile only auto-opens the editor if it was already open; force it
-    // open here since the whole point of pasting is to edit immediately.
-    setEditText(text);
-    setEditMode(true);
+    await openFile(new File([text], 'clipboard.md', { type: 'text/markdown' }), { edit: true });
+    setDirty(true);
+  }
+
+  // Start a blank document of the chosen format, straight in the editor.
+  function newDocument(item) {
+    const mime = TEXT_FORMATS.find((h) => h.extensions?.includes(item.ext))?.mimeTypes?.[0] || 'text/plain';
+    openFile(new File([item.text], `${item.name || 'untitled'}.${item.ext}`, { type: mime }), {
+      edit: true,
+      htmlView: item.view,
+    });
+  }
+
+  // Re-interpret the same text as another text format. The data is untouched;
+  // only the handler (preview), the badge and the file extension change.
+  async function changeFormat(id) {
+    const handler = TEXT_FORMATS.find((h) => h.id === id);
+    const cur = getCurrentFile();
+    if (!handler || !cur || handler.id === handlerRef.current?.id) return;
+    const ext = fileExt(cur.name);
+    const name = handler.extensions.includes(ext)
+      ? cur.name
+      : `${baseName(cur.name) || 'document'}.${handler.extensions[0]}`;
+    const next = new File([cur], name, { type: handler.mimeTypes?.[0] || 'text/plain' });
+
+    currentFileRef.current = next;
+    fileNameRef.current = name;
+    handlerRef.current = handler;
+    setFileName(name);
+    setFileTypeLabel(handler.id.toUpperCase());
+    setActiveHandler(handler);
+    setHtmlView('source');
+    setDirty(true);
+    setErrorText(null);
+    if (!hostRef.current) return;
+    hostRef.current.innerHTML = '';
+    try {
+      const result = await renderInto(handler, next, hostRef.current, { setStatus: setStatusText, onXlsxReady: () => {} }, 'source');
+      document.title = result.title || name;
+      setStatusText(`Now viewed as ${handler.label} — text unchanged`);
+    } catch (err) {
+      console.error(err);
+      setErrorText(err.message || String(err));
+    }
+  }
+
+  // ─── Convert ────────────────────────────────────────────────────────────
+  // Progress is shown in the loading overlay; it closes by itself when the
+  // conversion finishes. A modal only appears if something goes wrong.
+  async function runConversion(target) {
+    const file = getCurrentFile();
+    if (!file) return;
+    const base = baseName(file.name) || 'document';
+    const progress = (text) => setOverlay({ show: true, text, done: false });
+    const finish = async (text, ms = 900) => {
+      setOverlay({ show: true, text, done: true });
+      await sleep(ms);
+      setOverlay((prev) => ({ ...prev, show: false, done: false }));
+    };
+    const reopen = async (f, opts) => {
+      if (!(await openFile(f, { ...opts, quiet: true }))) {
+        throw new Error('The converted document could not be opened.');
+      }
+    };
+
+    progress(`Reading ${file.name}…`);
+    try {
+      if (target.id === 'docx') {
+        const text = await file.text();
+        progress('Building Word document…');
+        const blob = await markdownToDocxBlob(text);
+        downloadBlob(blob, `${base}.docx`);
+        await finish(`Downloaded ${base}.docx`);
+      } else if (target.id === 'md') {
+        progress('Extracting Markdown…');
+        const { markdown, lossy } = await docxToMarkdown(file);
+        await reopen(new File([markdown], `${base}.md`, { type: 'text/markdown' }), { edit: true });
+        setDirty(true);
+        if (lossy) {
+          setStatusText('Approximate import — this DOCX was not made by this tool, so formatting may differ');
+          await finish('Converted approximately (not made by this tool)', 1800);
+        } else {
+          await finish('Restored the original Markdown');
+        }
+      } else if (target.id === 'html') {
+        progress(`Converting ${fileTypeLabel} to HTML…`);
+        const { page, kind, chars } = await documentToHtmlPage(file, base);
+        await reopen(new File([page], `${base}.html`, { type: 'text/html' }), { edit: true, htmlView: 'rendered' });
+        setDirty(true);
+        setStatusText(`Converted from ${String(kind).toUpperCase()} — ${chars.toLocaleString()} characters of HTML`);
+        await finish('Converted to HTML');
+      }
+    } catch (err) {
+      console.error(err);
+      setOverlay((prev) => ({ ...prev, show: false, done: false }));
+      openModal('Conversion failed', err.message || String(err));
+    }
   }
 
   // ─── Live edit/preview ────────────────────────────────────────────────
@@ -222,21 +543,78 @@ export default function Document() {
     }
     if (!activeHandler?.textBased || !currentFileRef.current) return;
     try {
-      const text = await currentFileRef.current.text();
-      setEditText(text);
+      setEditText(await currentFileRef.current.text());
       setEditMode(true);
     } catch (err) {
-      openModalError(err);
+      console.error(err);
+      setErrorText(err?.message || String(err));
     }
   }
 
   function closeEditMode() {
+    // Commit the latest text first so a pending debounce can't drop edits.
+    const f = currentFileRef.current;
+    if (f && handlerRef.current?.textBased) {
+      currentFileRef.current = new File([editTextValueRef.current], f.name, { type: f.type });
+    }
     setEditMode(false);
   }
 
-  // Drag-to-resize the editor pane by its right edge, clamped to something
-  // sane relative to the viewer's own width so it can't swallow the whole
-  // screen or shrink to nothing.
+  function updateEditText(next) {
+    setEditText(next);
+    setDirty(true);
+  }
+
+  // Tab inserts two spaces (Shift+Tab still moves focus out of the editor).
+  function handleEditorKeyDown(e) {
+    if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const el = e.target;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    updateEditText(el.value.slice(0, start) + '  ' + el.value.slice(end));
+    requestAnimationFrame(() => {
+      el.selectionStart = el.selectionEnd = start + 2;
+    });
+  }
+
+  // Pasting an image into a Markdown (or HTML) document inlines it as a
+  // data URL at the cursor. Anything else pastes normally.
+  function handleEditorPaste(e) {
+    const id = handlerRef.current?.id;
+    if (id !== 'md' && id !== 'html') return;
+    const img = readClipboardImageFromEvent(e);
+    if (!img) return;
+    e.preventDefault();
+
+    const el = editorTextRef.current || e.target;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+
+    blobToDataUrl(img)
+      .then(async (dataUrl) => {
+        const dims = await getImageDimensions(dataUrl).catch(() => null);
+        const alt = dims ? `pasted-${dims.width}x${dims.height}` : 'pasted-image';
+        const snippet = id === 'html' ? `<img src="${dataUrl}" alt="${alt}">` : `![${alt}](${dataUrl})`;
+        const cur = editTextValueRef.current;
+        const s = Math.min(start, cur.length);
+        const en = Math.min(end, cur.length);
+        updateEditText(cur.slice(0, s) + snippet + cur.slice(en));
+        const pos = s + snippet.length;
+        requestAnimationFrame(() => {
+          const t = editorTextRef.current;
+          if (!t) return;
+          t.focus();
+          t.selectionStart = t.selectionEnd = pos;
+        });
+      })
+      .catch((err) => {
+        console.error(err);
+        openModal('Paste failed', err.message || String(err));
+      });
+  }
+
+  // Drag-to-resize the editor pane by its right edge.
   function startEditorResize(e) {
     e.preventDefault();
     const container = viewerAreaRef.current;
@@ -244,15 +622,12 @@ export default function Document() {
     if (!container || !pane) return;
     setResizing(true);
     const containerRect = container.getBoundingClientRect();
-    // The pane has its own left margin, so measure from the pane's edge (not
-    // the container's) or the handle would jump away from the cursor.
     const paneLeft = pane.getBoundingClientRect().left;
     const move = (moveEvent) => {
       const clientX = moveEvent.touches ? moveEvent.touches[0].clientX : moveEvent.clientX;
       const min = 260;
       const max = Math.max(min, containerRect.right - paneLeft - 260);
-      const next = Math.min(max, Math.max(min, clientX - paneLeft));
-      setEditorWidth(next);
+      setEditorWidth(Math.min(max, Math.max(min, clientX - paneLeft)));
     };
     const stop = () => {
       setResizing(false);
@@ -267,28 +642,26 @@ export default function Document() {
     window.addEventListener('touchend', stop);
   }
 
-  function openModalError(err) {
-    console.error(err);
-    setErrorText(err?.message || String(err));
-  }
-
-  // Re-render the preview from the edited text whenever it changes (debounced
-  // so we don't re-parse on every keystroke), and keep the underlying file in
-  // sync so Save exports the edited content.
+  // Re-render the preview from the edited text (debounced) and keep the
+  // underlying file in sync so Save exports the edited content.
   useEffect(() => {
     if (!editMode || !activeHandler || !currentFileRef.current) return;
     const t = setTimeout(async () => {
       const baseFile = currentFileRef.current;
+      if (!baseFile) return;
       const updated = new File([editText], baseFile.name, { type: baseFile.type });
       currentFileRef.current = updated;
       setSaveDisabled(false);
       if (!hostRef.current) return;
       hostRef.current.innerHTML = '';
       try {
-        const result = (await activeHandler.render(updated, hostRef.current, {
-          setStatus: setStatusText,
-          onXlsxReady: () => {},
-        })) || {};
+        const result = await renderInto(
+          activeHandler,
+          updated,
+          hostRef.current,
+          { setStatus: setStatusText, onXlsxReady: () => {} },
+          htmlView
+        );
         setStatusText(result.status || 'Updated');
         setErrorText(null);
       } catch (err) {
@@ -297,11 +670,20 @@ export default function Document() {
     }, 200);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editText, editMode, activeHandler]);
+  }, [editText, editMode, activeHandler, htmlView]);
 
-  // Tab-switching delegation for the *modern* XLSX renderer (the legacy .xls
-  // handler wires its own listener directly on its own markup, same as the
-  // original file).
+  // Source ⇄ Rendered toggle for HTML when the editor is closed (the effect
+  // above covers it while the editor is open).
+  useEffect(() => {
+    const f = currentFileRef.current;
+    if (editMode || !f || activeHandler?.id !== 'html' || !hostRef.current) return;
+    renderInto(activeHandler, f, hostRef.current, {}, htmlView)
+      .then((r) => setStatusText(r.status || ''))
+      .catch((err) => setErrorText(err.message || String(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlView]);
+
+  // Tab-switching delegation for the *modern* XLSX renderer.
   async function handleHostClick(e) {
     const btn = e.target.closest('#xlsx-tabs button');
     if (!btn || !xlsxRendererRef.current) return;
@@ -323,7 +705,7 @@ export default function Document() {
       <div id="toolbar">
         <div className="toolbar-inner">
           <div className="brand">
-            📄 <span>Viewer</span>
+            📄 <span>Docs</span>
           </div>
           <label className="btn" htmlFor="filePicker">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -331,15 +713,52 @@ export default function Document() {
             </svg>
             Open file
           </label>
-          <input type="file" id="filePicker" ref={filePickerRef} onChange={handleFilePickerChange} />
-          <button id="pasteBtn" title="Paste clipboard text as a new document and start editing it" onClick={pasteFromClipboard}>
+          <input type="file" id="filePicker" onChange={handleFilePickerChange} />
+          <button id="pasteBtn" title="Paste clipboard text (or image) as a new document and start editing it" onClick={pasteFromClipboard}>
             📋 Paste as text
           </button>
-          <button id="saveBtn" disabled={saveDisabled} title="Save file to disk" onClick={saveFile}>
+          <ToolbarMenu
+            id="newBtn"
+            label="＋ New"
+            title="Start a new document and edit it right away"
+            items={NEW_ITEMS}
+            onPick={newDocument}
+          />
+          <ToolbarMenu
+            id="convertBtn"
+            label="⇄ Convert"
+            disabled={conversions.length === 0}
+            title={
+              !activeHandler
+                ? 'Open a document to see what it can be converted to'
+                : conversions.length === 0
+                  ? `No conversions available for ${fileTypeLabel} yet`
+                  : 'Convert this document to another format'
+            }
+            items={conversions.map((t) => ({
+              key: t.id,
+              title: `${fileTypeLabel} → ${t.label}`,
+              ext: t.ext,
+              hint: t.hint,
+              target: t,
+            }))}
+            onPick={(it) => runConversion(it.target)}
+          />
+          {activeHandler?.textBased && (
+            <label className="format-select" title="Change how this text is read and previewed. The text itself is not changed; the file extension follows the format.">
+              <span>Format</span>
+              <select id="formatSelect" value={activeHandler.id} onChange={(e) => changeFormat(e.target.value)}>
+                {TEXT_FORMATS.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <button id="saveBtn" disabled={saveDisabled} title="Save file to disk (Ctrl+S)" onClick={saveFile}>
             💾 Save
-          </button>
-          <button id="reloadBtn" title="Reset" onClick={resetViewer}>
-            ↺ Reset
           </button>
           <button
             id="editBtn"
@@ -356,14 +775,37 @@ export default function Document() {
           >
             {editMode ? '✕ Close edit' : '✏️ Edit'}
           </button>
+          {activeHandler?.id === 'html' && (
+            <button
+              id="viewToggleBtn"
+              title="Switch between the HTML source and a rendered preview"
+              onClick={() => setHtmlView((v) => (v === 'rendered' ? 'source' : 'rendered'))}
+            >
+              {htmlView === 'rendered' ? '</> Source' : '👁 Rendered'}
+            </button>
+          )}
+          <button id="reloadBtn" title="Reset" onClick={resetViewer}>
+            ↺ Reset
+          </button>
           <div className="file-info">
             <div id="fileMeta" style={{ display: fileMetaVisible ? 'flex' : 'none' }}>
               <span className="badge" id="fileType">
                 {fileTypeLabel || '—'}
               </span>
-              <span id="fileName" title={fileName}>
-                {fileName}
-              </span>
+              <input
+                id="fileName"
+                value={fileName}
+                onChange={(e) => setFileName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                title="File name — used when saving and converting (click to rename)"
+                aria-label="File name"
+                spellCheck="false"
+              />
+              {dirty && (
+                <span className="dirty-dot" title="Unsaved changes" aria-label="Unsaved changes">
+                  ●
+                </span>
+              )}
             </div>
             <div id="status" title={statusText}>
               {statusText}
@@ -373,15 +815,16 @@ export default function Document() {
       </div>
 
       <div id="dropzone" className={dragOver ? 'dragover' : ''} style={{ display: dropzoneVisible ? 'block' : 'none' }}>
-        <h2>📄 Drop a document to preview it</h2>
+        <h2>📄 Drop a document to view, edit or convert it</h2>
         <p>
-          Or click <strong>Open file</strong> above to browse your computer.
+          Or click <strong>Open file</strong> above, <strong>Paste as text</strong> to start from your clipboard, or
+          start from scratch with <strong>New</strong>.
         </p>
         <p className="formats">
           <code>PDF</code> <code>DOCX</code> <code>DOC</code> <code>XLSX</code> <code>XLS</code> <code>CSV</code>{' '}
           <code>RTF</code> <code>ODT</code> <code>ODS</code> <code>ODP</code> <code>TXT</code> <code>JSON</code>{' '}
-          <code>MD</code> <code>PNG</code> <code>JPG</code> <code>WEBP</code> <code>GIF</code> <code>BMP</code>{' '}
-          <code>SVG</code> <code>AVIF</code> <code>HEIC</code> …
+          <code>MD</code> <code>HTML</code> <code>PNG</code> <code>JPG</code> <code>WEBP</code> <code>GIF</code>{' '}
+          <code>BMP</code> <code>SVG</code> <code>AVIF</code> <code>HEIC</code> …
           <br />
           <small>All processing happens in your browser. Nothing is uploaded.</small>
         </p>
@@ -404,14 +847,18 @@ export default function Document() {
           >
             <div className="editor-head">
               <span>✏️ Editing — {fileName}</span>
+              <span className="editor-meta">{editText.length.toLocaleString()} chars</span>
               <button className="editor-close" onClick={closeEditMode} title="Close editor">
                 ✕ Close
               </button>
             </div>
             <textarea
               id="editorText"
+              ref={editorTextRef}
               value={editText}
-              onChange={(e) => setEditText(e.target.value)}
+              onChange={(e) => updateEditText(e.target.value)}
+              onKeyDown={handleEditorKeyDown}
+              onPaste={handleEditorPaste}
               spellCheck="false"
               autoCapitalize="off"
               autoCorrect="off"
@@ -429,7 +876,7 @@ export default function Document() {
 
       <div id="loading-overlay" className={overlay.show ? 'show' : ''}>
         <div className="box">
-          <div className="spinner" />
+          {overlay.done ? <div className="check">✓</div> : <div className="spinner" />}
           <div id="loadingText">{overlay.text}</div>
         </div>
       </div>

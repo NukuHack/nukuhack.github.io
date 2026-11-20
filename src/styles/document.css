@@ -230,3 +230,68 @@ border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto 12px;
 #viewer { padding: 0; gap: 0; }
 .page, .pdf-page { box-shadow: none; }
 }
+
+/* ---- Toolbar dropdown menus (New, Convert) ---- */
+#toolbar .toolbar-menu { position: relative; display: inline-flex; }
+#toolbar .toolbar-menu .caret { font-size: 10px; opacity: .8; }
+#toolbar .toolbar-menu-list {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-page-max);
+  box-sizing: border-box; width: max-content; min-width: 260px; max-width: min(380px, calc(100vw - 32px));
+  margin: 0; padding: 6px; list-style: none;
+  background: var(--color-bg-deepest); border: 1px solid var(--color-bg-mid);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+/* border-box matters: width:100% + padding + border on a content-box button
+   is what made the items poke out of the menu on hover. */
+#toolbar .toolbar-menu-list button {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; text-align: left; padding: 8px 10px; white-space: normal;
+  background: transparent; border: 1px solid transparent; border-radius: 6px;
+}
+#toolbar .toolbar-menu-list button:hover:not(:disabled),
+#toolbar .toolbar-menu-list button:focus-visible { background: var(--color-bg-raised); border-color: var(--accent); outline: none; }
+#toolbar .toolbar-menu-list li { margin: 0; }
+#toolbar .toolbar-menu-sep { height: 1px; margin: 6px 4px; background: var(--color-bg-mid); }
+#toolbar .toolbar-menu-title { font-weight: 600; }
+#toolbar .toolbar-menu-title code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--accent); margin-left: 4px; }
+#toolbar .toolbar-menu-hint { font-size: 11px; color: var(--color-text-on-dark-soft); }
+
+/* ---- Format switcher ---- */
+#toolbar .format-select { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-on-dark-soft); }
+#toolbar .format-select select {
+  background: var(--color-bg-raised); color: var(--toolbar-fg);
+  border: 1px solid var(--color-bg-mid); border-radius: 6px;
+  padding: 5px 8px; font: inherit; cursor: pointer;
+}
+#toolbar .format-select select:hover,
+#toolbar .format-select select:focus-visible { border-color: var(--accent); outline: none; }
+
+/* ---- Editable file name + unsaved marker ---- */
+input#fileName {
+  min-width: 0; width: 220px; max-width: 100%;
+  background: transparent; color: inherit; font: inherit; font-size: 12px;
+  border: 1px solid transparent; border-radius: 4px; padding: 2px 6px;
+  text-overflow: ellipsis;
+}
+input#fileName:hover { border-color: var(--color-bg-mid); }
+input#fileName:focus { outline: none; border-color: var(--accent); background: var(--color-bg-raised); }
+#fileMeta .dirty-dot { color: var(--accent); font-size: 10px; flex-shrink: 0; }
+#editorPane .editor-meta { flex: none; margin-left: auto; color: var(--color-text-muted); font-size: 11px; }
+
+/* ---- Rendered HTML preview (sandboxed iframe) ---- */
+.html-preview-frame {
+  width: min(900px, 100%); min-height: 400px; border: 0;
+  background: #fff; box-shadow: var(--shadow);
+}
+
+#loading-overlay .check {
+  width: 28px; height: 28px; margin: 0 auto 12px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 17px; line-height: 28px; font-weight: 700;
+}
+
+/* The site shell centres all text (main.css sets text-align:center on the
+   page). Documents must start from the normal reading alignment, otherwise
+   every paragraph, list and table cell that has no explicit alignment of its
+   own inherits "center". Explicit alignment (inline text-align from DOCX,
+   Markdown tables' :---: columns, ...) still overrides this. */
+#viewer, #error { text-align: start; }

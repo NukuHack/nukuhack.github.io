@@ -46,7 +46,7 @@ public/
 | `/subnet` | IPv4 subnet / VLSM calculator |
 | `/code` | Prism.js snippet browser with search |
 | `/video` | Custom `<video>` player UI |
-| `/document` | Universal document viewer (PDF/DOCX/XLSX/CSV/RTF/ODF/Markdown/...), with a live edit/preview split for text-based formats |
+| `/document` | Universal document viewer, converter and editor for text formats |
 | `/navigator` | Mini-browser: iframe rendering, search aggregator |
 | `/animation` | Canvas physics sandbox (gravity, collisions, drag) |
 | `/urltable` | URL list manager with groups/search/WASM compression |

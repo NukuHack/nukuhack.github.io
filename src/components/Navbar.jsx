@@ -21,8 +21,7 @@ const NAV_STRUCTURE = [
       { label: 'Extra', to: '/extra' },
       { label: 'Links', to: '/links' },
       { label: 'Navigator', to: '/navigator' },
-      { label: 'DocViewer', to: '/document' },
-      { label: 'Convert', to: '/convert' },
+      { label: 'Documents', to: '/document' },
     ],
   },
   {

@@ -1,0 +1,65 @@
+/* Prism token colours. Used by the Markdown preview AND by the hidden tokenizer
+   in md2docx.js, so whatever you see here is exactly what ends up in the DOCX. */
+.prism-theme pre {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border: none;
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin: 0;
+  overflow-x: auto;
+  text-align: left;
+}
+.prism-theme code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  text-shadow: none;
+  font-family: ui-monospace, 'Fira Code', Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  line-height: 1.5;
+  white-space: pre;
+  display: block;
+}
+.prism-theme .token.comment,
+.prism-theme .token.prolog,
+.prism-theme .token.doctype,
+.prism-theme .token.cdata { color: #6a9955; }
+.prism-theme .token.punctuation { color: #d4d4d4; }
+.prism-theme .token.property,
+.prism-theme .token.tag,
+.prism-theme .token.constant,
+.prism-theme .token.symbol,
+.prism-theme .token.deleted { color: #569cd6; }
+.prism-theme .token.boolean,
+.prism-theme .token.number { color: #b5cea8; }
+.prism-theme .token.selector,
+.prism-theme .token.attr-name,
+.prism-theme .token.string,
+.prism-theme .token.char,
+.prism-theme .token.builtin,
+.prism-theme .token.inserted { color: #ce9178; }
+.prism-theme .token.operator,
+.prism-theme .token.entity,
+.prism-theme .token.url { color: #d4d4d4; }
+.prism-theme .token.atrule,
+.prism-theme .token.attr-value,
+.prism-theme .token.keyword { color: #c586c0; }
+.prism-theme .token.function,
+.prism-theme .token.class-name { color: #dcdcaa; }
+.prism-theme .token.regex,
+.prism-theme .token.important,
+.prism-theme .token.variable { color: #d16969; }
+.prism-theme .token.important,
+.prism-theme .token.bold { font-weight: 700; }
+.prism-theme .token.italic { font-style: italic; }
+.prism-theme .token.entity { cursor: help; }
+.prism-theme .token.namespace { opacity: 0.7; }
+
+/* Keep the preview's code blocks from fighting the markdown.css defaults. */
+.convert_preview .md-render pre {
+  background: #1e1e1e;
+  border: none;
+  color: #d4d4d4;
+}
