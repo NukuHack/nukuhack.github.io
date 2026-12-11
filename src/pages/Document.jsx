@@ -38,6 +38,26 @@ function detectHandler(file) {
   return null;
 }
 
+// Files picked from iCloud Drive / Google Drive / Photos on mobile arrive as
+// `content://` handles, not local blobs. Reading them can throw (permission
+// revoked between picker-close and read) or resolve with an empty string
+// (provider hasn't materialized the bytes yet). Force a read into memory and
+// re-wrap as a plain File so downstream `file.text()` / `file.arrayBuffer()`
+// calls always work.
+async function materializeFile(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    if (buf.byteLength > 0 || file.size === 0) {
+      return new File([buf], file.name, { type: file.type || '' });
+    }
+  } catch {
+    /* fall through to retry */
+  }
+  await new Promise((r) => setTimeout(r, 120));
+  const buf = await file.arrayBuffer();
+  return new File([buf], file.name, { type: file.type || '' });
+}
+
 
 // Prism-highlights fenced code in a rendered Markdown preview. The same
 // .prism-theme colours are what the DOCX export copies, so preview == output.
@@ -173,6 +193,14 @@ function ToolbarMenu({ id, label, title, disabled, items, onPick }) {
 
 export default function Document() {
   const { openModal } = useModal();
+  // Mobile detection: iOS Safari can't read images from the clipboard
+  // (no navigator.clipboard.read) and needs the file input to be laid out
+  // (see document.css). Touch devices in general prefer paste via the
+  // editor textarea over the toolbar button.
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isTouch = typeof window !== 'undefined'
+    && window.matchMedia?.('(pointer: coarse)').matches;
   const hostRef = useRef(null);
   const currentFileRef = useRef(null);
   const xlsxRendererRef = useRef(null);
@@ -220,10 +248,12 @@ export default function Document() {
   // Whole-page drag & drop (listens on `document`, so dropping anywhere works).
   useEffect(() => {
     function onDragOver(e) {
+      if (!e.dataTransfer) return; // touch "drag" has no dataTransfer; don't eat long-press
       e.preventDefault();
       setDragOver(true);
     }
     function onDragLeave(e) {
+      if (!e.dataTransfer) return;
       e.preventDefault();
       setDragOver(false);
     }
@@ -332,11 +362,26 @@ export default function Document() {
    */
   async function openFile(file, opts = {}) {
     setErrorText(null);
+    try {
+      file = await materializeFile(file);
+    } catch (err) {
+      setErrorText(
+        `Could not read "${file.name}".\n\n` +
+          `This often happens with files opened from iCloud Drive / Google Drive / Photos on mobile. ` +
+          `Try copying the file into the Files app (or tapping "Download" first), then re-open.\n\n` +
+          `(${err.message || err})`
+      );
+      return false;
+    }
     const handler = detectHandler(file);
     if (!handler) {
       setErrorText(
         `Unsupported file type: ${file.name}\n\n` +
-          `Supported: ${FORMAT_REGISTRY.flatMap((h) => h.extensions || []).join(', ')}`
+          `Supported: ${FORMAT_REGISTRY.flatMap((h) => h.extensions || []).join(', ')}` +
+          (file.name.includes('.')
+            ? ''
+            : '\n\nThis file has no extension, so its type could not be determined. ' +
+              'Try renaming it with the right extension (e.g. ".md", ".docx").')
       );
       return false;
     }
@@ -430,9 +475,22 @@ export default function Document() {
         return;
       }
       if (permissionError) {
-        openModal('Clipboard permission denied', permissionError.message || 'Could not read the clipboard. Your browser may need permission granted first.');
+        openModal(
+          'Clipboard unavailable',
+          isIOS
+            ? "On iPhone/iPad, Safari won't let a web page read images from the clipboard at all, " +
+              "and reading text needs an 'Allow Paste?' prompt that's easy to miss.\n\n" +
+              "Instead: tap New → Markdown, then long-press in the editor and choose Paste."
+            : "Your browser blocked clipboard access. Grant permission when prompted, or long-press in the editor and choose Paste."
+        );
       } else {
-        openModal('Clipboard is empty', 'There was no text or image on the clipboard to paste.');
+        openModal(
+          'Clipboard is empty',
+          isIOS
+            ? 'Safari only lets us read text from the clipboard, and it was empty. ' +
+              'If you copied an image, use New → Markdown and long-press in the editor to paste instead.'
+            : 'There was no text or image on the clipboard to paste.'
+        );
       }
       return;
     }
@@ -714,9 +772,11 @@ export default function Document() {
             Open file
           </label>
           <input type="file" id="filePicker" onChange={handleFilePickerChange} />
-          <button id="pasteBtn" title="Paste clipboard text (or image) as a new document and start editing it" onClick={pasteFromClipboard}>
-            📋 Paste as text
-          </button>
+          {!isIOS && (
+            <button id="pasteBtn" title="Paste clipboard text (or image) as a new document and start editing it" onClick={pasteFromClipboard}>
+              📋 Paste as text
+            </button>
+          )}
           <ToolbarMenu
             id="newBtn"
             label="＋ New"
@@ -820,6 +880,12 @@ export default function Document() {
           Or click <strong>Open file</strong> above, <strong>Paste as text</strong> to start from your clipboard, or
           start from scratch with <strong>New</strong>.
         </p>
+        {isTouch && (
+          <p className="formats" style={{ fontSize: 12 }}>
+            On mobile: to paste, tap <strong>New → Markdown</strong>, then long-press in the editor and choose Paste.
+            The OS handles it natively — the toolbar button can't on iOS.
+          </p>
+        )}
         <p className="formats">
           <code>PDF</code> <code>DOCX</code> <code>DOC</code> <code>XLSX</code> <code>XLS</code> <code>CSV</code>{' '}
           <code>RTF</code> <code>ODT</code> <code>ODS</code> <code>ODP</code> <code>TXT</code> <code>JSON</code>{' '}
