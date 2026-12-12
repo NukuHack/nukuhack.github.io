@@ -88,6 +88,7 @@ export default function Navbar() {
   }, []);
 
   // Close the mobile dropdown whenever the route changes
+  // eslint-disable-next-line react/set-state-in-effect -- intentional: reset on navigation
   useEffect(() => setNavOpen(false), [location.pathname]);
 
   return (

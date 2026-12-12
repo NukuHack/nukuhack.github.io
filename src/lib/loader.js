@@ -55,7 +55,7 @@ export function loadScript(src) {
   });
 }
 
-export function loadPublicModule(src, { timeout = 15000 } = {}) {
+export function loadPublicModule(src, { timeout: _timeout = 15000 } = {}) {
   // If it's already an absolute URL (http/https), use it directly, otherwise, resolve it.
   const url = /^https?:\/\//i.test(src)
     ? src : resolve(src);

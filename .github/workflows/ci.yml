@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Fast checks, no browser: lint, micro-react compatibility, unit tests, build.
+  verify:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # oxlint, warnings are errors
+      - name: Lint
+        run: npm run lint
+
+      # Real linters accept code that micro-react's hand-written scanner then
+      # rejects at runtime ("unbalanced '{' hole ..."). This reproduces its
+      # scanner and fails the commit instead of the live site.
+      - name: micro-react compatibility
+        run: npm run check:micro
+
+      - name: Samples are in sync
+        run: npm run samples:check
+
+      - name: Unit tests (markdown + LaTeX engines)
+        run: npm test
+
+      - name: Production build (Vite)
+        run: npm run build
+
+  # Loads every page through the real micro-react runtime, on a desktop and a
+  # phone viewport, and renders the Markdown/LaTeX samples.
+  e2e:
+    name: Browser smoke test (desktop + phone)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke test
+        run: npm run test:e2e

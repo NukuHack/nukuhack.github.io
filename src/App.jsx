@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes, BrowserRouter, Navigate } from 'react-router-dom';
+import { Route, Routes, BrowserRouter } from 'react-router-dom';
 import { ModalProvider } from './context/ModalContext.jsx';
 import Layout from './components/Layout.jsx';
 import Home from './pages/Home.jsx';

@@ -1,3 +1,4 @@
+/* eslint-disable no-useless-escape -- the "<\/script>" escapes are deliberate: this HTML is embedded in inline scripts */
 // ─── URL helpers ────────────────────────────────────────────────────────────
 
 export function isFileUrl(val) {

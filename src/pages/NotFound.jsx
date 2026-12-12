@@ -1,5 +1,4 @@
 import { useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
 import '../styles/not-found.css';
 
 export default function NotFound() {
@@ -21,7 +20,7 @@ export default function NotFound() {
         
         <div className="card">
           <p>
-            This page doesn't exist in this website
+            This page does not exist on this website
           </p>
           <p>
             Since this is a <strong>single-page application</strong>, all routes are 

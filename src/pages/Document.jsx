@@ -4,6 +4,8 @@ import '../styles/prism-theme.css';
 import '../styles/document.css';
 import { FORMAT_REGISTRY } from '../lib/documentViewer.js';
 import { ensurePrism } from '../lib/md2docx.js';
+import { SHOWCASE_MARKDOWN, SAMPLE_LATEX } from '../lib/samples.js';
+import { texToMarkdownText } from '../lib/markdownRuntime.js';
 import {
   SAMPLE_MARKDOWN,
   fileExt,
@@ -106,7 +108,7 @@ async function renderInto(handler, file, host, ctx, htmlView) {
     return { title: file.name, status: 'Rendered preview (HTML)' };
   }
   const result = (await handler.render(file, host, ctx)) || {};
-  if (handler.id === 'md') await highlightMarkdown(host);
+  if (handler.markdownLike) await highlightMarkdown(host);
   return result;
 }
 
@@ -115,6 +117,7 @@ const TEXT_FORMATS = FORMAT_REGISTRY.filter((h) => h.textBased);
 
 const NEW_ITEMS = [
   { key: 'md', title: 'Markdown', ext: 'md', hint: 'Headings, lists, code, tables', text: '# Untitled\n\n' },
+  { key: 'tex', title: 'LaTeX', ext: 'tex', hint: 'Papers, maths, previewed as you type', text: '\\documentclass{article}\n\\begin{document}\n\n\\section{Untitled}\n\n\\end{document}\n' },
   { key: 'txt', title: 'Plain text', ext: 'txt', hint: 'Notes, logs, anything', text: '' },
   { key: 'csv', title: 'CSV table', ext: 'csv', hint: 'Comma-separated values', text: 'column1,column2\n' },
   { key: 'tsv', title: 'TSV table', ext: 'tsv', hint: 'Tab-separated values', text: 'column1\tcolumn2\n' },
@@ -123,6 +126,8 @@ const NEW_ITEMS = [
     text: '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Untitled</title>\n</head>\n<body>\n  <h1>Untitled</h1>\n  <p></p>\n</body>\n</html>\n' },
   { key: 'yaml', title: 'YAML', ext: 'yaml', hint: 'Config files', text: '' },
   { separator: true },
+  { key: 'showcase', title: 'Markdown showcase', ext: 'md', hint: 'Maths, diagrams, footnotes, callouts, tables...', text: SHOWCASE_MARKDOWN, name: 'showcase' },
+  { key: 'paper', title: 'LaTeX sample paper', ext: 'tex', hint: 'Sections, equations, lists, bibliography', text: SAMPLE_LATEX, name: 'paper' },
   { key: 'sample', title: 'Markdown sample', ext: 'md', hint: 'Headings, lists, code and a table to play with', text: SAMPLE_MARKDOWN, name: 'sample' },
 ];
 
@@ -142,10 +147,10 @@ function ToolbarMenu({ id, label, title, disabled, items, onPick }) {
     const onKey = (e) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', onDown);
+    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -272,6 +277,21 @@ export default function Document() {
       document.removeEventListener('dragover', onDragOver);
       document.removeEventListener('dragleave', onDragLeave);
       document.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
+  // The site navbar is position: fixed, so the sticky toolbar has to stick
+  // below it. Publish the navbar's real height (it changes on phones).
+  useEffect(() => {
+    const setNavHeight = () => {
+      const nav = document.querySelector('.navbar');
+      document.documentElement.style.setProperty('--nav-h', `${nav ? nav.offsetHeight : 0}px`);
+    };
+    setNavHeight();
+    window.addEventListener('resize', setNavHeight);
+    return () => {
+      window.removeEventListener('resize', setNavHeight);
+      document.documentElement.style.removeProperty('--nav-h');
     };
   }, []);
 
@@ -561,7 +581,14 @@ export default function Document() {
 
     progress(`Reading ${file.name}…`);
     try {
-      if (target.id === 'docx') {
+      const fromTex = handlerRef.current?.id === 'tex';
+      if (target.id === 'md' && fromTex) {
+        progress('Converting LaTeX to Markdown…');
+        const markdown = texToMarkdownText(await file.text());
+        await reopen(new File([markdown], `${base}.md`, { type: 'text/markdown' }), { edit: true });
+        setDirty(true);
+        await finish('Converted to Markdown (approximate)', 1400);
+      } else if (target.id === 'docx') {
         const text = await file.text();
         progress('Building Word document…');
         const blob = await markdownToDocxBlob(text);
@@ -580,7 +607,10 @@ export default function Document() {
         }
       } else if (target.id === 'html') {
         progress(`Converting ${fileTypeLabel} to HTML…`);
-        const { page, kind, chars } = await documentToHtmlPage(file, base);
+        const source = fromTex
+          ? new File([texToMarkdownText(await file.text())], `${base}.md`, { type: 'text/markdown' })
+          : file;
+        const { page, kind, chars } = await documentToHtmlPage(source, base);
         await reopen(new File([page], `${base}.html`, { type: 'text/html' }), { edit: true, htmlView: 'rendered' });
         setDirty(true);
         setStatusText(`Converted from ${String(kind).toUpperCase()} — ${chars.toLocaleString()} characters of HTML`);
@@ -640,7 +670,7 @@ export default function Document() {
   // data URL at the cursor. Anything else pastes normally.
   function handleEditorPaste(e) {
     const id = handlerRef.current?.id;
-    if (id !== 'md' && id !== 'html') return;
+    if (id !== 'md' && id !== 'html' && id !== 'tex') return;
     const img = readClipboardImageFromEvent(e);
     if (!img) return;
     e.preventDefault();
@@ -829,7 +859,7 @@ export default function Document() {
                 ? editMode
                   ? 'Close the editor'
                   : 'Edit this document'
-                : 'Editing is only available for text-based documents (Markdown, TXT, JSON, CSV, HTML)'
+                : 'Editing is only available for text-based documents (Markdown, LaTeX, TXT, JSON, CSV, HTML)'
             }
             onClick={toggleEditMode}
           >
@@ -883,7 +913,7 @@ export default function Document() {
         {isTouch && (
           <p className="formats" style={{ fontSize: 12 }}>
             On mobile: to paste, tap <strong>New → Markdown</strong>, then long-press in the editor and choose Paste.
-            The OS handles it natively — the toolbar button can't on iOS.
+            The OS handles it natively, which the toolbar button cannot do on iOS.
           </p>
         )}
         <p className="formats">

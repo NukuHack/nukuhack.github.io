@@ -88,7 +88,7 @@
 }
 
 /* Fenced code blocks: language label + copy button above the code, both
-   produced by markdownCodeRenderer() in documentViewer.js. */
+   produced by the code renderer in markdown.js. */
 .md-render .md-code-block {
   margin: .8em 0;
   border: 1px solid rgba(128,128,128,.3);
@@ -159,3 +159,108 @@
   font-family: ui-monospace, monospace;
   font-size: .85em;
 }
+/* ─── Extended markdown: maths, diagrams, callouts, footnotes, ... ─── */
+
+/* main.css sets font-family on every element (*), which beats inheritance and
+   would replace KaTeX's fonts. :where() keeps this rule weaker than KaTeX's
+   own per-class font rules but stronger than the universal one. */
+.md-render .katex :where(*) { font-family: inherit; }
+.md-render .katex { font-size: 1.08em; }
+
+.md-render .md-math-block {
+  margin: 1em 0;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+.md-render .md-math-block .katex-display { margin: 0; }
+.md-render .md-math-src { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; opacity: .75; }
+.md-render .md-math-done .md-math-src { display: none; }
+.md-render .md-math-error { color: var(--color-danger, #e2534f); }
+
+.md-render .md-mermaid {
+  margin: 1em 0;
+  text-align: center;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.md-render .md-mermaid svg { max-width: 100%; height: auto; }
+.md-render .md-mermaid-src {
+  text-align: left;
+  display: inline-block;
+  margin: 0;
+}
+.md-render .md-mermaid-done .md-mermaid-src { display: none; }
+.md-render .md-diagram-error { color: var(--color-danger, #e2534f); font-size: .85em; margin-bottom: .4em; }
+
+.md-render .md-table-wrap {
+  margin: .8em 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.md-render .md-table-wrap table { display: table; margin: 0; min-width: 100%; overflow: visible; }
+
+.md-render .md-callout {
+  margin: .9em 0;
+  padding: .55em 1em .6em;
+  border-left: 4px solid #5b9bd5;
+  background: rgba(91,155,213,.12);
+  border-radius: 0 8px 8px 0;
+}
+.md-render .md-callout > :last-child { margin-bottom: 0; }
+.md-render .md-callout-title { font-weight: 700; margin-bottom: .25em; }
+.md-render .md-callout-tip, .md-render .md-callout-success { border-color: #4caf7d; background: rgba(76,175,125,.12); }
+.md-render .md-callout-important, .md-render .md-callout-question { border-color: #9b6fd6; background: rgba(155,111,214,.12); }
+.md-render .md-callout-warning, .md-render .md-callout-caution { border-color: #e0a030; background: rgba(224,160,48,.14); }
+.md-render .md-callout-danger, .md-render .md-callout-bug { border-color: #e2534f; background: rgba(226,83,79,.12); }
+.md-render .md-callout-theorem, .md-render .md-callout-lemma, .md-render .md-callout-definition,
+.md-render .md-callout-corollary, .md-render .md-callout-abstract { border-color: #7a8aa0; background: rgba(122,138,160,.14); }
+.md-render .md-callout-proof, .md-render .md-callout-remark, .md-render .md-callout-example { border-color: #7a8aa0; background: rgba(128,128,128,.08); font-style: normal; }
+
+.md-render .md-details { margin: .8em 0; border: 1px solid rgba(128,128,128,.35); border-radius: 8px; padding: .4em 1em; }
+.md-render .md-details > summary { cursor: pointer; font-weight: 600; padding: .25em 0; }
+.md-render .md-frontmatter { margin: 0 0 1em; font-size: .85em; opacity: .85; }
+.md-render .md-frontmatter summary { cursor: pointer; }
+.md-render .md-frontmatter table { display: table; margin: .4em 0 0; }
+
+.md-render .md-toc {
+  margin: 1em 0;
+  padding: .6em 1em;
+  border: 1px solid rgba(128,128,128,.35);
+  border-radius: 8px;
+  background: rgba(128,128,128,.06);
+  display: inline-block;
+  min-width: min(320px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.md-render .md-toc-title { font-weight: 700; margin-bottom: .3em; }
+.md-render .md-toc ul { list-style: none; margin: 0; padding: 0; }
+.md-render .md-toc li { margin: .15em 0; }
+.md-render .md-toc-l2 { padding-left: 1.1em; }
+.md-render .md-toc-l3 { padding-left: 2.2em; }
+.md-render .md-toc-l4 { padding-left: 3.3em; }
+
+.md-render h1, .md-render h2, .md-render h3, .md-render h4, .md-render h5, .md-render h6 { position: relative; scroll-margin-top: calc(var(--nav-h, 0px) + 72px); }
+.md-render .md-anchor { margin-left: .4em; opacity: 0; font-weight: 400; transition: opacity .15s; }
+.md-render :is(h1, h2, h3, h4, h5, h6):hover .md-anchor { opacity: .5; }
+@media (hover: none) { .md-render .md-anchor { display: none; } }
+
+.md-render dl { margin: .7em 0; }
+.md-render dt { font-weight: 700; margin-top: .5em; }
+.md-render dd { margin: .15em 0 .15em 1.6em; }
+
+.md-render mark { background: rgba(255,214,0,.45); color: inherit; padding: 0 .15em; border-radius: 3px; }
+.md-render ins { text-decoration: underline; text-decoration-color: #4caf7d; }
+
+.md-render .md-fnref a { text-decoration: none; padding: 0 .1em; }
+.md-render .md-footnotes { font-size: .9em; margin-top: 2em; }
+.md-render .md-footnotes ol { padding-left: 1.6em; }
+.md-render .md-footnotes li { scroll-margin-top: calc(var(--nav-h, 0px) + 72px); }
+.md-render .md-fn-back { text-decoration: none; margin-left: .3em; }
+.md-render .md-fnref, .md-render .md-fnref a { scroll-margin-top: calc(var(--nav-h, 0px) + 72px); }
+
+.md-render img { height: auto; }
+.md-render pre { max-width: 100%; box-sizing: border-box; -webkit-overflow-scrolling: touch; }

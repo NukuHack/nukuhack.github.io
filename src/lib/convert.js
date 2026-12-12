@@ -119,6 +119,8 @@ export function getConversions(handlerId, ext) {
   switch (handlerId) {
     case 'md':
       return [TO_DOCX, TO_HTML];
+    case 'tex':
+      return [TO_MD, TO_HTML];
     case 'docx':
       return [TO_MD, TO_HTML];
     case 'odf':

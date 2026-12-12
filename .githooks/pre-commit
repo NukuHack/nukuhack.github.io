@@ -1,0 +1,8 @@
+#!/bin/sh
+# Optional local guard: the same fast checks CI runs, before a commit is made.
+# Enable once with:  npm run hooks
+set -e
+npm run --silent lint
+npm run --silent check:micro
+npm run --silent samples:check
+npm test --silent

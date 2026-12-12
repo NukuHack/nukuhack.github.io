@@ -16,6 +16,7 @@
 "use strict";
 
 import "../styles/markdown.css";
+import { renderToHtml, enhanceMarkdown } from "./markdownRuntime.js";
 
 /* ======================================================================
  *  0.  Tiny DOM + utility helpers
@@ -81,71 +82,11 @@ function loadModule(url) {
   return p;
 }
 
-/* -------- Markdown --------
- * Used by the "md" format below and by the Document page's live edit
- * preview (both call handler.render(), so this is the only place markdown
- * gets rendered). Renders via `marked` (lazy-loaded like everything else
- * here) rather than a hand-rolled parser — full GFM support (tables, nested
- * lists, task lists, fenced code, ...) isn't worth reimplementing by hand
- * for a feature that already has a small, well-tested library. */
-const MARKED_URL = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js";
-let _codeBlockSeq = 0;
-
-// Custom code-block rendering: shows the fenced language (defaulting to
-// "txt" when none was given) in a small header above the block, with a
-// copy-to-clipboard button next to it.
-function markdownCodeRenderer(code, infostring) {
-  const lang = (infostring || "").trim().split(/\s+/)[0] || "txt";
-  const id = `md-code-${Date.now().toString(36)}-${_codeBlockSeq++}`;
-  return (
-    `<div class="md-code-block">` +
-      `<div class="md-code-head">` +
-        `<span class="md-code-lang">${escapeHtml(lang)}</span>` +
-        `<button type="button" class="md-code-copy" data-code-target="${id}">Copy</button>` +
-      `</div>` +
-      `<pre><code id="${id}" class="language-${escapeHtml(lang)}">${escapeHtml(code)}</code></pre>` +
-    `</div>`
-  );
-}
-
-async function renderMarkdown(text) {
-  try {
-    if (!window.marked?.parse) await loadScript(MARKED_URL);
-    const renderer = new window.marked.Renderer();
-    renderer.code = markdownCodeRenderer;
-    window.marked.setOptions({ gfm: true, breaks: true, renderer });
-    return window.marked.parse(text ?? "");
-  } catch (err) {
-    console.error(err);
-    return `<pre class="md-fallback-error">Couldn't load the markdown renderer, showing raw text instead.\n\n${escapeHtml(text ?? "")}</pre>`;
-  }
-}
-
-// Wires the "Copy" buttons produced by markdownCodeRenderer. Delegated on
-// `host` (called fresh after every render, initial or live-edit) so it
-// always applies to whatever code blocks are currently in the DOM.
-function wireCodeCopyButtons(host) {
-  $$(".md-code-copy", host).forEach((btn) => {
-    btn.onclick = async () => {
-      const target = host.querySelector("#" + btn.dataset.codeTarget);
-      if (!target) return;
-      const reset = (label) => {
-        btn.textContent = label;
-        setTimeout(() => {
-          btn.textContent = "Copy";
-          btn.classList.remove("copied");
-        }, 1400);
-      };
-      try {
-        await navigator.clipboard.writeText(target.textContent);
-        btn.classList.add("copied");
-        reset("Copied!");
-      } catch {
-        reset("Failed");
-      }
-    };
-  });
-}
+/* -------- Markdown / LaTeX --------
+ * Rendering lives in markdownRuntime.js (engine in markdown.js, LaTeX
+ * conversion in latex.js): GFM plus maths, diagrams, footnotes, callouts...
+ * Both the "md" and "tex" formats below go through the same pipeline, and the
+ * Document page's live edit preview calls handler.render() as well. */
 
 /* ======================================================================
  *  2.  Reusable renderers  (DOCX + XLSX from the earlier answer)
@@ -1172,15 +1113,32 @@ const FORMAT_REGISTRY = [
   /* ---------------- Markdown ---------------- */
   {
     id: "md", label: "Markdown",
-    extensions: ["md", "markdown", "mdown"],
+    extensions: ["md", "markdown", "mdown", "mkd"],
     mimeTypes: ["text/markdown"],
     textBased: true,
+    markdownLike: true,
     async render(file, host) {
       const text = await file.text();
-      const html = await renderMarkdown(text);
+      const html = await renderToHtml(text, "md");
       host.innerHTML = `<div class="page md-render">${html}</div>`;
-      wireCodeCopyButtons(host);
+      await enhanceMarkdown(host);
       return { title: file.name, status: "Loaded (Markdown)" };
+    },
+  },
+
+  /* ---------------- LaTeX ---------------- */
+  {
+    id: "tex", label: "LaTeX",
+    extensions: ["tex", "latex", "ltx"],
+    mimeTypes: ["application/x-tex", "text/x-tex", "application/x-latex"],
+    textBased: true,
+    markdownLike: true,
+    async render(file, host) {
+      const text = await file.text();
+      const html = await renderToHtml(text, "tex");
+      host.innerHTML = `<div class="page md-render">${html}</div>`;
+      await enhanceMarkdown(host);
+      return { title: file.name, status: "Loaded (LaTeX, approximate preview)" };
     },
   },
 

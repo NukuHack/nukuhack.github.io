@@ -4,7 +4,8 @@
 --muted: var(--color-text-muted); --shadow: 0 2px 10px rgba(0,0,0,.18);
 }
 #toolbar {
-position: sticky; top: 0; z-index: var(--z-page-max);
+box-sizing: border-box;
+position: sticky; top: var(--nav-h, 0px); z-index: var(--z-page-max);
 display: flex; justify-content: center;
 width: 80%; margin: auto;
 padding: 0 16px; background: var(--toolbar-bg); color: var(--toolbar-fg);
@@ -86,7 +87,7 @@ padding: 14px 18px; background: var(--color-danger-soft); border: 1px solid var(
 color: var(--color-danger-strong); border-radius: 8px;
 font-family: system-ui,sans-serif; font-size: 13px; white-space: pre-wrap;
 }
-#viewer { display: none; flex-direction: column; align-items: center; padding: 32px 16px 64px; gap: 24px; min-height: 100vh; }
+#viewer { display: none; flex-direction: column; align-items: center; padding: 32px 16px 64px; gap: 24px; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; }
 #viewer.active { display: flex; }
 
 /* ---- Live edit/preview split (Edit button) ----
@@ -310,3 +311,45 @@ input#fileName:focus { outline: none; border-color: var(--accent); background: v
    own inherits "center". Explicit alignment (inline text-align from DOCX,
    Markdown tables' :---: columns, ...) still overrides this. */
 #viewer, #error { text-align: start; }
+
+/* ───────────────────────── Phones and small tablets ─────────────────────────
+   - the toolbar uses the full width and scrolls away (a sticky 4-row toolbar
+     would eat half of a phone screen)
+   - dropdown menus are pinned to the toolbar edges instead of the button, so
+     they can never run off the right edge of the screen
+   - inputs are 16px: iOS Safari zooms the whole page when a smaller one is
+     focused
+   - tap targets are at least 40px tall on touch screens                      */
+@media (max-width: 860px) {
+  #toolbar { width: 100%; position: relative; top: 0; padding: 0 12px; }
+  #toolbar .toolbar-inner { gap: 6px; }
+  #toolbar .brand { flex: 1 0 100%; }
+  #toolbar .toolbar-menu { position: static; }
+  #toolbar .toolbar-menu-list {
+    left: 8px; right: 8px; top: 100%; margin-top: 4px;
+    width: auto; min-width: 0; max-width: none; max-height: 70vh; overflow-y: auto;
+  }
+  #toolbar .file-info { flex: 1 0 100%; min-width: 0; justify-content: space-between; }
+  input#fileName { width: 100%; flex: 1 1 auto; }
+  #fileMeta { flex: 1 1 auto; }
+  #status { max-width: 45%; }
+  #dropzone { margin: 24px 12px; padding: 28px 16px; }
+  #viewer { padding: 16px 8px 40px; gap: 16px; }
+  #viewerArea.edit-mode #viewer { padding: 16px 8px 40px; }
+  #viewerArea.edit-mode #editorPane { margin: 12px 8px 0; }
+  #editorText { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 45vh; min-height: 45dvh; }
+  .xlsx-wrap, #xlsx-wrap { border-radius: 0; }
+  #xlsx-sheet { max-height: 70vh; }
+  .legacy-doc-wrap { padding: 24px 16px; }
+  #odf-host { padding: 8px; }
+}
+@media (max-width: 480px) {
+  .page { padding: 24px 16px; }
+  .md-render { font-size: 15px; }
+}
+@media (pointer: coarse) {
+  #editorText, input#fileName, #toolbar .format-select select { font-size: 16px; }
+  #toolbar button, #toolbar label.btn { min-height: 40px; }
+  #toolbar .toolbar-menu-list button { min-height: 44px; }
+  #editorPane .editor-close { min-height: 36px; padding: 6px 12px; }
+}
