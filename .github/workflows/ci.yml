@@ -9,9 +9,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Fast checks, no browser: lint, micro-react compatibility, unit tests, build.
+  # Fast checks, no browser: lint, micro-react compatibility, unit tests.
   verify:
-    name: Lint, test, build
+    name: Lint and test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -37,9 +37,6 @@ jobs:
 
       - name: Unit tests (markdown + LaTeX engines)
         run: npm test
-
-      - name: Production build (Vite)
-        run: npm run build
 
   # Loads every page through the real micro-react runtime, on a desktop and a
   # phone viewport, and renders the Markdown/LaTeX samples.

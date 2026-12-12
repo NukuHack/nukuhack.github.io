@@ -1,5 +1,5 @@
 // End-to-end smoke test. Loads the site the way production does (through the
-// micro-react WASM runtime, not Vite), on a desktop and a phone viewport, and
+// micro-react WASM runtime), on a desktop and a phone viewport, and
 // fails on anything the runtime reports:
 //   - "[micro-react] ..." console errors (e.g. unbalanced '{' hole)
 //   - uncaught page errors

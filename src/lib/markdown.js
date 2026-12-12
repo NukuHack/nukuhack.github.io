@@ -17,7 +17,7 @@
 //
 // The output is NOT sanitised here; markdownRuntime.js sanitises it before it
 // touches the page. Math and diagrams are emitted as placeholders carrying the
-// source in data-* attributes.
+// source in the placeholder element itself.
 //
 // micro-react note: this file is loaded through a text-based module loader.
 // Keep regex literals after ( , = : [ ! & | ? { ; or `return` (never after
@@ -352,7 +352,9 @@ function createMarkdownEngine(markedLib) {
         const lang = String(infostring || '').trim().split(/\s+/)[0].toLowerCase();
         if (lang === 'mermaid') {
           state.hasDiagrams = true;
-          return '<div class="md-mermaid" data-src="' + esc(code) + '"><pre class="md-mermaid-src">' + esc(code) + '</pre></div>\n';
+          // No data-src attribute: DOMPurify strips it, so the runtime reads
+          // the diagram source back out of the <pre> below.
+          return '<div class="md-mermaid"><pre class="md-mermaid-src">' + esc(code) + '</pre></div>\n';
         }
         if (lang === 'math' || lang === 'latex' || lang === 'tex' || lang === 'katex') return mathHtml(code.trim(), true) + '\n';
         if (lang === 'csv' || lang === 'tsv') {

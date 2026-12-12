@@ -33,8 +33,8 @@
     .then(async (m) => { await m.default(); return m; });
 
   // Everything below this line is the only project-specific bit left:
-  // src/**/*.jsx writes root-relative asset paths the way Vite serves
-  // `public/` at the site root. A plain static server doesn't do that
+  // src/**/*.jsx writes root-relative asset paths as if `public/` were
+  // served at the site root. A plain static server doesn't do that
   // rewrite, so tell micro-react which are the top-level public/ folders
   MicroReact.setPublicPrefixes(["assets", "resources", "wasm"]);
 

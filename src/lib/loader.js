@@ -27,7 +27,7 @@ export async function getWasm(alias) {
     config.dependencies.map(dep => getWasm(dep))
   );
 
-  // Dynamic import with Vite/Rollup support
+  // Dynamic import of the WASM module's JS glue
   const module = await loadPublicModule(config.path);
   await module.default(); // init
   
@@ -65,5 +65,5 @@ export function loadPublicModule(src, { timeout: _timeout = 15000 } = {}) {
   }
 
   // Prefer a real external module script over an inline one (CSP-safe).
-  return import(/* @vite-ignore */ url);
+  return import(url);
 }

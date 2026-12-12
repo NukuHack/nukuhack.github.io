@@ -168,7 +168,8 @@ async function drawDiagrams(host) {
     return; // the diagram source stays visible
   }
   for (const el of nodes) {
-    const src = el.dataset.src || '';
+    // DOMPurify strips data-src, so read the source from the placeholder <pre>.
+    const src = (el.querySelector('.md-mermaid-src')?.textContent || el.dataset.src || '').trim();
     try {
       let svg = diagramCache.get(src);
       if (!svg) {

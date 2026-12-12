@@ -1,27 +1,25 @@
-# Webpage — React port
+# Webpage — micro-react
 
-A Vite + React + React Router multi-page website. Every page has routing, the navbar,
-dark mode, the modal system, and all 14 pages are real React
-components now.
+A multi-page website written as JSX components and served as-is: the
+[micro-react](https://github.com/NukuHack/micro-react) Rust/WASM runtime
+loads `src/**/*.jsx` in the browser and provides the React / React Router
+APIs they import (`react`, `react-router-dom` are shimmed by micro-react,
+not installed). Every page has routing, the navbar, dark mode and the
+modal system. There is no bundler and no build step — GitHub Pages serves
+this repo's files directly, and `index.html` boots micro-react from its
+deployed WASM build.
 
 ## Running it
 
 ```bash
-npm install
-npm run dev
-```
-
-Build for production:
-
-```bash
-npm run build
-npm run preview
+npm install   # only needed for the checks below, not to serve the site
+npm run dev   # static server on http://localhost:5173, JSX via micro-react
 ```
 
 ## Checks (run on every commit by GitHub Actions)
 
 ```bash
-npm run verify     # lint + micro-react check + samples check + unit tests + build
+npm run verify     # lint + micro-react check + samples check + unit tests
 npm run test:e2e   # loads every page in a real browser, desktop and phone (needs: npx playwright install chromium)
 npm run hooks      # optional: run the fast checks locally before each commit
 ```

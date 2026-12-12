@@ -77,7 +77,7 @@ function loadScript(url) {
 const _loadedModules = new Map();
 function loadModule(url) {
   if (_loadedModules.has(url)) return _loadedModules.get(url);
-  const p = import(/* @vite-ignore */ url);
+  const p = import(url);
   _loadedModules.set(url, p);
   return p;
 }
