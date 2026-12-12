@@ -126,24 +126,73 @@ function ensureMath() {
   return mathReady;
 }
 
+// KaTeX output by (display mode, TeX source). Large documents repeat the
+// same formulas a lot (a 600 KB maths text had 7,481 formulas but only
+// 4,417 distinct ones, $x$ alone 141 times), and live-edit re-renders
+// would otherwise re-typeset every formula on each keystroke pause.
+const mathCache = new Map();
+
+function typesetOne(el) {
+  const block = el.classList.contains('md-math-block');
+  const tex = el.dataset.tex || '';
+  try {
+    const key = (block ? '$$' : '$') + tex;
+    let rendered = mathCache.get(key);
+    if (rendered === undefined) {
+      rendered = window.katex.renderToString(tex, {
+        displayMode: block, throwOnError: false, strict: 'ignore', trust: false, output: 'htmlAndMathml',
+      });
+      mathCache.set(key, rendered);
+    }
+    el.innerHTML = rendered;
+    el.classList.add('md-math-done');
+  } catch (err) {
+    el.classList.add('md-math-error');
+    el.title = String(err && err.message ? err.message : err);
+  }
+}
+
+let mathObserver = null;
+
 async function typesetMath(host) {
   const nodes = Array.from(host.querySelectorAll('.md-math'));
+  if (mathObserver) { mathObserver.disconnect(); mathObserver = null; }
   if (!nodes.length) return;
   try {
     await ensureMath();
   } catch {
     return; // keep the TeX source visible as the fallback
   }
+  // A large document can hold thousands of formulas; typesetting them all
+  // up front builds hundreds of thousands of DOM nodes and freezes the
+  // page for seconds before anything can be read. Past a threshold, only
+  // typeset formulas as they approach the viewport (the TeX source stays
+  // visible until then), and do the rest if the user prints.
+  if (nodes.length > 800 && typeof IntersectionObserver !== 'undefined') {
+    const pending = new Set(nodes);
+    mathObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        mathObserver.unobserve(entry.target);
+        pending.delete(entry.target);
+        typesetOne(entry.target);
+      }
+    }, { rootMargin: '1500px 0px' });
+    nodes.forEach((el) => mathObserver.observe(el));
+    window.addEventListener('beforeprint', () => {
+      pending.forEach((el) => typesetOne(el));
+      pending.clear();
+    }, { once: true });
+    return;
+  }
+  let sinceYield = 0;
   for (const el of nodes) {
-    const block = el.classList.contains('md-math-block');
-    try {
-      window.katex.render(el.dataset.tex || '', el, {
-        displayMode: block, throwOnError: false, strict: 'ignore', trust: false, output: 'htmlAndMathml',
-      });
-      el.classList.add('md-math-done');
-    } catch (err) {
-      el.classList.add('md-math-error');
-      el.title = String(err && err.message ? err.message : err);
+    typesetOne(el);
+    // Let the browser breathe between batches instead of freezing it
+    // (spinner included) for the whole loop.
+    if (++sinceYield >= 250) {
+      sinceYield = 0;
+      await new Promise((r) => setTimeout(r, 0));
     }
   }
 }

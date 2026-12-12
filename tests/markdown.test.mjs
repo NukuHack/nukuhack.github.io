@@ -135,3 +135,13 @@ test('the bundled showcase renders every feature', async () => {
   assert.match(r.html, /data-tex="\\ce\{2H2 \+ O2 -&gt; 2H2O\}"/);
   assert.doesNotMatch(r.html, /\$5<\/span>/);
 });
+
+test('block extensions still interrupt a paragraph (no blank line needed)', () => {
+  // Regression guard for the chunk-bounded start() scan in markdown.js:
+  // these used to search the whole remaining document at every block,
+  // which made large documents render in O(n^2) time.
+  assert.match(html('intro text\n::: warning Hi\nbody\n:::\n\nafter'), /md-callout-warning/);
+  assert.match(html('intro\nTerm\n: Definition\n\nafter'), /<dl><dt>Term<\/dt><dd>Definition<\/dd><\/dl>/);
+  assert.match(html('intro\n$$x^2$$\n\nafter'), /md-math-block/);
+  assert.match(html('intro\n\n::: note\nbody\n:::\n'), /md-callout-note/);
+});

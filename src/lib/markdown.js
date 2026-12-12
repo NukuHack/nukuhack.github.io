@@ -218,10 +218,19 @@ function createMarkdownEngine(markedLib) {
 
   const md = new Marked({ gfm: true, breaks: true });
 
+  // marked calls a block extension's start() with the whole remaining
+  // document at every block, to find where a paragraph should be cut.
+  // Searching all of it is O(n^2) on a large file (a 600 KB document took
+  // ~7 s, almost all of it in the container/deflist start regexes scanning
+  // for patterns that never occur). Only the current chunk matters: a
+  // match after a blank line is reached by normal block tokenisation
+  // anyway, so search up to the first blank line and no further.
   const lineStart = (re) => (src) => {
-    const i = src.search(re);
+    const blank = src.search(/\n[ \t]*\n/);
+    const chunk = blank < 0 ? src : src.slice(0, blank + 1);
+    const i = chunk.search(re);
     if (i < 0) return undefined;
-    return src[i] === '\n' ? i + 1 : i;
+    return chunk[i] === '\n' ? i + 1 : i;
   };
 
   md.use({
