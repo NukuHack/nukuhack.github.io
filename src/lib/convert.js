@@ -113,6 +113,12 @@ const TO_HTML = {
   ext: '.html',
   hint: 'Standalone, self-styled page you can edit',
 };
+const TO_MERGED_DOCX = {
+  id: 'merge-docx',
+  label: 'Merge with another DOCX…',
+  ext: '.docx',
+  hint: 'Pick a second Word document; it is appended below this one',
+};
 
 /** @returns {Array<{id: string, label: string, ext: string, hint: string}>} */
 export function getConversions(handlerId, ext) {
@@ -122,7 +128,7 @@ export function getConversions(handlerId, ext) {
     case 'tex':
       return [TO_MD, TO_HTML];
     case 'docx':
-      return [TO_MD, TO_HTML];
+      return [TO_MD, TO_HTML, TO_MERGED_DOCX];
     case 'odf':
       return ext === 'odt' || ext === 'fodt' ? [TO_HTML] : [];
     case 'csv':

@@ -17,6 +17,7 @@ import {
   documentToHtmlPage,
 } from '../lib/convert.js';
 import { readClipboardImage, readClipboardImageFromEvent, blobToDataUrl, getImageDimensions } from '../lib/image.js';
+import { mergeDocxFiles } from '../lib/docxMerge.js';
 import { useModal } from '../context/ModalContext.jsx';
 
 function detectHandler(file) {
@@ -209,6 +210,7 @@ export default function Document() {
   const hostRef = useRef(null);
   const currentFileRef = useRef(null);
   const xlsxRendererRef = useRef(null);
+  const mergePickerRef = useRef(null);
 
   const [dropzoneVisible, setDropzoneVisible] = useState(true);
   const [dragOver, setDragOver] = useState(false);
@@ -566,6 +568,11 @@ export default function Document() {
   async function runConversion(target) {
     const file = getCurrentFile();
     if (!file) return;
+    if (target.id === 'merge-docx') {
+      // Needs a second document first; handleMergePickerChange does the rest.
+      mergePickerRef.current?.click();
+      return;
+    }
     const base = baseName(file.name) || 'document';
     const progress = (text) => setOverlay({ show: true, text, done: false });
     const finish = async (text, ms = 900) => {
@@ -788,6 +795,29 @@ export default function Document() {
     e.target.value = '';
   }
 
+  // Convert → "Merge with another DOCX…": the open document is the top
+  // half, the picked file is appended below it, result downloads.
+  async function handleMergePickerChange(e) {
+    const second = e.target.files[0];
+    e.target.value = '';
+    const first = getCurrentFile();
+    if (!second || !first) return;
+    const outName = `${baseName(first.name) || 'document'}-merged.docx`;
+    setOverlay({ show: true, text: `Merging ${second.name} below ${first.name}…`, done: false });
+    try {
+      const blob = await mergeDocxFiles(first, second);
+      downloadBlob(blob, outName);
+      setStatusText(`Merged ${first.name} + ${second.name} → ${outName}`);
+      setOverlay({ show: true, text: `Downloaded ${outName}`, done: true });
+      await sleep(900);
+    } catch (err) {
+      console.error(err);
+      openModal('Merge failed', err.message || String(err));
+    } finally {
+      setOverlay((prev) => ({ ...prev, show: false, done: false }));
+    }
+  }
+
   return (
     <>
       <div id="toolbar">
@@ -802,6 +832,14 @@ export default function Document() {
             Open file
           </label>
           <input type="file" id="filePicker" onChange={handleFilePickerChange} />
+          <input
+            type="file"
+            ref={mergePickerRef}
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            style={{ display: 'none' }}
+            onChange={handleMergePickerChange}
+            aria-label="Second DOCX document to append below the open one"
+          />
           {!isIOS && (
             <button id="pasteBtn" title="Paste clipboard text (or image) as a new document and start editing it" onClick={pasteFromClipboard}>
               📋 Paste as text
@@ -827,7 +865,7 @@ export default function Document() {
             }
             items={conversions.map((t) => ({
               key: t.id,
-              title: `${fileTypeLabel} → ${t.label}`,
+              title: t.id === 'merge-docx' ? t.label : `${fileTypeLabel} → ${t.label}`,
               ext: t.ext,
               hint: t.hint,
               target: t,
