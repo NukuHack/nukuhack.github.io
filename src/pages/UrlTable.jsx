@@ -3,6 +3,7 @@ import '../styles/urltable.css';
 import { initWasmCompression } from '../lib/urltableWasm.js';
 import { parseUrlTableText, buildFileContent, applyFilterToData, highlightParts, GROUP_NAME_PATTERN } from '../lib/urltableParse.js';
 import { getFromLocalStorage, saveToLocalStorage, removeFromLocalStorage } from '../hooks/usePersistedState.js';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard.js';
 
 const AUTO_LOAD_KEY = 'urlDataAutoLoad';
 
@@ -69,16 +70,12 @@ export default function UrlTable() {
   }
 
   // ── Unsaved changes guard ─────────────────────────────────────────────────
-  useEffect(() => {
-    function onBeforeUnload(e) {
-      if (isModified) {
-        e.preventDefault();
-        e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
-      }
-    }
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isModified]);
+  // A half-typed row edit counts too: it is not in isModified until the
+  // row is saved, and a brand-new entry exists only in the editor.
+  const editingItem = editing ? allData.find((d) => d.id === editing.id) : null;
+  const editingDirty = Boolean(editing && (editing.isNew
+    || (editingItem && (editingItem.url !== editing.url || editingItem.extraData !== editing.extraData))));
+  useUnsavedGuard('urltable', isModified || editingDirty);
 
   // ── WASM compression loader ───────────────────────────────────────────────
   useEffect(() => {

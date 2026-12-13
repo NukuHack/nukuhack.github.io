@@ -172,9 +172,40 @@ a {
     margin: 0 auto;
 }
 
-/* Empty balancing column so the center group is truly centered */
+/* Balancing column so the center group is truly centered; also where the
+   "new version available" notice appears (left side, out of the way). */
 .navbar_spacer {
     width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+/* Shown only when a newer deploy exists than the one this tab loaded.
+   Reloading is the user's call, so it is a plain button, not a banner. */
+.update_notice {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background-color: var(--color-accent);
+    border-radius: 20px;
+    padding: 3px 6px 3px 12px;
+    white-space: nowrap;
+}
+.update_reload, .update_dismiss {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--color-text-on-dark);
+    font-size: 0.95rem;
+    padding: 2px 4px;
+}
+.update_notice:hover { background-color: var(--color-accent-hover); }
+.update_dismiss { opacity: 0.75; font-size: 1.1rem; line-height: 1; }
+.update_dismiss:hover { opacity: 1; }
+@media (max-width: 600px) {
+    .update_label { display: none; }
+    .update_notice { padding-left: 8px; }
 }
 
 /* Group that holds the title + toggle button together, centered as a unit */

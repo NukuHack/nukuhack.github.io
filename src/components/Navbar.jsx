@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useDarkMode } from '../hooks/useDarkMode.js';
+import { useUpdateAvailable } from '../hooks/useUpdateAvailable.js';
+import { confirmLeave } from '../lib/unsavedGuard.js';
 
 const NAV_STRUCTURE = [
   { type: 'link', label: 'Main Webpage', to: '/' },
@@ -68,6 +70,15 @@ function Dropdown({ label, items }) {
 export default function Navbar() {
   const location = useLocation();
   const { prefersDark, toggleDarkMode } = useDarkMode();
+  const { updateAvailable, dismiss } = useUpdateAvailable();
+
+  // Reloading for a new version must never eat unsaved work: ask with a
+  // clear message first. Confirming arms the guard's one-time allowance,
+  // so the browser does not prompt a second time during the reload.
+  const reloadForUpdate = () => {
+    const message = 'You have unsaved changes. Reload to the new version without saving?';
+    if (confirmLeave(message)) window.location.reload();
+  };
   const [navOpen, setNavOpen] = useState(false);
   const navRef = useRef(null);
   const toggleRef = useRef(null);
@@ -95,7 +106,29 @@ export default function Navbar() {
     <>
       <nav className="navbar" id="navbar">
         <div className="navbar_in">
-          <div className="navbar_spacer" aria-hidden="true" />
+          <div className="navbar_spacer">
+            {updateAvailable && (
+              <span className="update_notice">
+                <button
+                  type="button"
+                  className="update_reload"
+                  title="A newer version of this page is available. Reload when you are ready; nothing reloads on its own."
+                  onClick={reloadForUpdate}
+                >
+                  ↻<span className="update_label"> New version</span>
+                </button>
+                <button
+                  type="button"
+                  className="update_dismiss"
+                  aria-label="Dismiss update notice"
+                  title="Dismiss until the next update"
+                  onClick={dismiss}
+                >
+                  ×
+                </button>
+              </span>
+            )}
+          </div>
           <div className="navbar_center">
             <Link className="navbar_head link" to="/">
               {pageTitle(location.pathname)}

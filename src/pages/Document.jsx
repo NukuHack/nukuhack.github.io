@@ -19,6 +19,7 @@ import {
 import { readClipboardImage, readClipboardImageFromEvent, blobToDataUrl, getImageDimensions } from '../lib/image.js';
 import { mergeDocxFiles } from '../lib/docxMerge.js';
 import { useModal } from '../context/ModalContext.jsx';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard.js';
 
 function detectHandler(file) {
   const name = (file.name || '').toLowerCase();
@@ -309,16 +310,9 @@ export default function Document() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Don't silently lose edits on tab close / reload.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  // Don't silently lose edits: tab close / reload, in-app navigation,
+  // Back button, and the navbar's new-version reload all ask first.
+  useUnsavedGuard('document', dirty);
 
   useEffect(() => {
     return () => {
@@ -407,6 +401,9 @@ export default function Document() {
       );
       return false;
     }
+    // Opening another document replaces the current one. Conversions
+    // reopen the same document transformed (quiet) and must not ask.
+    if (dirty && !opts.quiet && !window.confirm('Discard unsaved changes?')) return false;
     const view = opts.htmlView || 'source';
 
     setFileName(file.name);
@@ -923,7 +920,7 @@ export default function Document() {
               <input
                 id="fileName"
                 value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
+                onChange={(e) => { setFileName(e.target.value); setDirty(true); }}
                 onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
                 title="File name — used when saving and converting (click to rename)"
                 aria-label="File name"
