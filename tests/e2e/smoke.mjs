@@ -76,12 +76,20 @@ async function run(name, contextOptions) {
       footnotes: document.querySelectorAll('.md-footnotes li').length,
       tables: document.querySelectorAll('.md-render table').length,
       toc: document.querySelectorAll('.md-toc a').length,
+      // "alignAttr=computedTextAlign" per aligned cell: the showcase table
+      // is left/centre/right, and CSS once flattened all of it to left.
+      aligns: Array.from(document.querySelectorAll('.md-render th[align], .md-render td[align]'))
+        .map((c) => c.getAttribute('align') + '=' + getComputedStyle(c).textAlign),
     }));
     if (counts.math < 5) fail(label, 'expected at least 5 rendered formulas, got ' + counts.math);
     if (counts.callouts < 3) fail(label, 'expected callouts, got ' + counts.callouts);
     if (counts.footnotes !== 2) fail(label, 'expected 2 footnotes, got ' + counts.footnotes);
     if (counts.tables < 2) fail(label, 'expected 2+ tables, got ' + counts.tables);
     if (counts.toc < 5) fail(label, 'expected a table of contents, got ' + counts.toc + ' links');
+    const badAligns = counts.aligns.filter((a) => a.split('=')[0] !== a.split('=')[1]);
+    if (!counts.aligns.includes('center=center') || !counts.aligns.includes('right=right') || badAligns.length) {
+      fail(label, 'table column alignment not honoured: ' + JSON.stringify(counts.aligns));
+    }
     console.log('  ok   markdown showcase ' + JSON.stringify(counts));
   } catch (e) {
     fail(label, 'markdown showcase did not render: ' + e.message.split('\n')[0]);

@@ -148,6 +148,12 @@
   text-align: left;
   vertical-align: top;
 }
+/* GFM column alignment (:--- / :---: / ---:) arrives as align="..." on the
+   cells. The text-align:left above beats that attribute's presentational
+   hint, so without these every column renders left-aligned. */
+.md-render th[align="left"], .md-render td[align="left"] { text-align: left; }
+.md-render th[align="center"], .md-render td[align="center"] { text-align: center; }
+.md-render th[align="right"], .md-render td[align="right"] { text-align: right; }
 .md-render th { background: rgba(128,128,128,.15); font-weight: 600; }
 .md-render tbody tr:nth-child(even) td { background: rgba(128,128,128,.06); }
 

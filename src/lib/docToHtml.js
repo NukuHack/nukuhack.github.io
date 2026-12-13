@@ -601,6 +601,8 @@ export function wrapHtmlPage(fragment, title = 'Document') {
   img { max-width: 100%; height: auto; }
   table { border-collapse: collapse; margin: 0.8em 0; }
   th, td { border: 1px solid #b8b8bf; padding: 0.35em 0.6em; vertical-align: top; text-align: left; }
+  th[align="center"], td[align="center"] { text-align: center; }
+  th[align="right"], td[align="right"] { text-align: right; }
   th { background: #f2f2f5; font-weight: 600; }
   table p { margin: 0; }
   mark { background: #ffe680; padding: 0.05em 0.15em; }

@@ -13,6 +13,18 @@ test('plain GFM still works (tables, task lists, strikethrough)', () => {
   assert.match(out, /<del>gone<\/del>/);
 });
 
+test('table column alignment is carried into the HTML', () => {
+  // The align="..." attributes are what markdown.css keys off; if marked
+  // ever stops emitting them, every column silently goes left-aligned.
+  const out = html('| L | C | R | D |\n| :--- | :---: | ---: | --- |\n| a | b | c | d |');
+  assert.match(out, /<th align="left">L<\/th>/);
+  assert.match(out, /<th align="center">C<\/th>/);
+  assert.match(out, /<th align="right">R<\/th>/);
+  assert.match(out, /<th>D<\/th>/);
+  assert.match(out, /<td align="center">b<\/td>/);
+  assert.match(out, /<td align="right">c<\/td>/);
+});
+
 test('inline math: $..$, \\(..\\), and currency is left alone', () => {
   assert.match(html('Euler: $e^{i\\pi}+1=0$ ok'), /data-tex="e\^\{i\\pi\}\+1=0"/);
   assert.match(html('a \\(x_1\\) b'), /data-tex="x_1"/);
